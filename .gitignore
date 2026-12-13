@@ -33,3 +33,6 @@ coverage/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Salidas de las pruebas del panel (capturas y resultados de Playwright)
+.presentation-build/
