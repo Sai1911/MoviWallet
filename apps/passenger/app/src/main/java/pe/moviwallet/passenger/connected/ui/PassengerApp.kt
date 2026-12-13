@@ -11,15 +11,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AddCard
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Contactless
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Home
@@ -100,6 +104,7 @@ private fun SignedIn(state: PassengerState, actions: PassengerActions) {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (!onPage) TopBar(state, actions)
+            OfflineBanner(state)
             if (state.busy && !state.verifying && !state.paying) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Movi.Blue, trackColor = Movi.InfoBg)
             Crossfade(state.page to state.tab, label = "Sección") { (page, tab) ->
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -245,6 +250,31 @@ private fun LockScreen(state: PassengerState, actions: PassengerActions) {
         BigButton("Desbloquear", onClick = actions::unlockApp, icon = Icons.Filled.Fingerprint, container = Color.White, content = Movi.BlueDark)
         TextButton(onClick = { state.dialog = Dialogs.LOGOUT }, modifier = Modifier.heightIn(min = 48.dp)) {
             Text("Entrar con otra cuenta", color = Color.White)
+        }
+    }
+}
+
+/** Aviso fijo sin conexión: el saldo que se ve es el último confirmado menos los viajes por registrar. */
+@Composable
+private fun OfflineBanner(state: PassengerState) {
+    val pending = state.offlineQueue.size
+    if (!state.offline && pending == 0) return
+    Surface(color = Movi.WarnBg, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (state.offline) Icons.Filled.CloudOff else Icons.Filled.CloudSync, contentDescription = null, tint = Movi.WarnInk)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }) {
+                Text(if (state.offline) "Sin conexión" else "Registrando tus viajes…", style = MaterialTheme.typography.titleMedium, color = Movi.WarnInk)
+                Text(
+                    buildString {
+                        append("Puedes pagar tus pasajes con tu saldo estimado")
+                        state.estimatedBalance?.let { append(" de " + Texts.moneyInline(it)) }
+                        append(".")
+                        if (pending > 0) append(if (pending == 1) " 1 viaje se registrará al volver internet." else " $pending viajes se registrarán al volver internet.")
+                    },
+                    style = MaterialTheme.typography.bodyMedium, color = Movi.WarnInk
+                )
+            }
         }
     }
 }

@@ -33,7 +33,9 @@ object Texts {
         "RECEIVED" -> "Recibido de " + e.optString("peer")
         "REPAY" -> if (e.optString("peer").startsWith("TARJETA")) "Pasaje de emergencia pagado con " + e.optString("peer").removePrefix("TARJETA ")
             else "Pasaje de emergencia pagado con tu recarga"
-        else -> "Viaje en Empresa " + e.optString("operator_id") + if (e.optInt("advance") > 0) " (adelantado)" else ""
+        else -> "Viaje en Empresa " + e.optString("operator_id") +
+            (if (e.optString("peer") == "SIN CONEXION") " sin conexión" else "") +
+            if (e.optInt("advance") > 0) " (adelantado)" else ""
     }
 
     fun filterOf(e: JSONObject) = when (e.optString("type")) {

@@ -89,6 +89,17 @@ La app se abre con **huella, rostro o el PIN del celular** (en el emulador de la
 
 Cómo funciona por dentro: el validador del bus de esa empresa emite un desafío de un solo uso, el celular lo firma con su llave guardada en el hardware del teléfono y la API cobra. En esta versión el desafío viaja por internet en lugar de por NFC, así se puede presentar con un solo celular o con el emulador. El módulo **reader** sigue en el repositorio para quien quiera probar el cobro con dos celulares reales.
 
+## Pagar sin internet
+
+Si el celular pierde la conexión, el pago sigue funcionando. Aparece un aviso arriba con el saldo disponible.
+
+1. Cada viaje se firma en el celular y se descuenta del último saldo confirmado por el servidor. No hay un número máximo de viajes: el límite es ese saldo.
+2. Si el saldo no alcanza, la app no cobra y te pide recargar cuando vuelva internet.
+3. Los viajes aparecen en **Movimientos** como **Pendiente**.
+4. Cuando vuelve la conexión, la app los registra sola (o al tocar actualizar) y el saldo queda al día. Si el precio final fue distinto (por ejemplo, un transbordo), se ajusta en ese momento.
+
+Para probarlo en el emulador: `adb shell svc wifi disable` y `adb shell svc data disable` (o apaga el servidor), paga, y luego vuelve a activarlos con `enable`.
+
 ## Pasaje de emergencia
 
 Si al pasajero no le alcanza el saldo, la API le adelanta el pasaje hasta **S/ 10**, sin intereses. Requisitos: identidad aprobada, celular vinculado y una tarjeta (la misma que usa para recargar). Se ve en **Mi cuenta → Pasaje de emergencia**.

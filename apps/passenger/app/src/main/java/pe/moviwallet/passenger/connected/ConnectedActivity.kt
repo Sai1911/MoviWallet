@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,11 +64,24 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         state.pending = saved.optJSONObject("pending")
         pendingKey = saved.optString("pendingKey")
         state.accountEmail = saved.optString("email")
+        // Último saldo confirmado y viajes sin conexión pendientes, para seguir funcionando sin internet.
+        state.wallet = saved.optJSONObject("wallet")
+        state.offlineQueue = saved.optJSONArray("queue")?.let { q -> (0 until q.length()).map { q.getJSONObject(it) } } ?: emptyList()
         state.largeText = prefs.getBoolean("large_text", false)
         // Bloqueo de la billetera: al abrir la app se pide huella, rostro o PIN (si el celular tiene uno).
         val skipLock = packageName.endsWith(".qa") && intent.getBooleanExtra(SKIP_LOCK, false)
         state.locked = savedInstanceState?.getBoolean("locked") ?: (state.token.isNotBlank() && !skipLock && lockAvailable())
         setContent { PassengerApp(state, this) }
+        // Guarda cada saldo confirmado y reintenta sincronizar cada 20 s mientras falte conexión.
+        lifecycleScope.launch { androidx.compose.runtime.snapshotFlow { state.wallet }.collect { if (it != null && state.token.isNotBlank()) save() } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) {
+                    kotlinx.coroutines.delay(20_000)
+                    if ((state.offline || state.offlineQueue.isNotEmpty()) && state.signedIn && !state.locked && !state.busy) refreshWallet(silent = true)
+                }
+            }
+        }
         if (state.token.isNotBlank()) { if (state.locked) unlockApp() else refresh() }
     }
 
@@ -101,18 +115,59 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
 
     private fun save() {
         session.save(JSONObject().put("base", state.base).put("token", state.token).put("credential", state.credential)
-            .put("pending", state.pending).put("pendingKey", pendingKey).put("email", state.accountEmail))
+            .put("pending", state.pending).put("pendingKey", pendingKey).put("email", state.accountEmail)
+            .put("wallet", state.wallet).put("queue", org.json.JSONArray(state.offlineQueue)))
     }
 
-    private suspend fun api(path: String, body: JSONObject? = null, key: String? = null) =
-        withContext(Dispatchers.IO) { LocalApi.request(state.base, path, state.token, body, key) }
+    private suspend fun api(path: String, body: JSONObject? = null, key: String? = null): JSONObject {
+        val result = runCatching { withContext(Dispatchers.IO) { LocalApi.request(state.base, path, state.token, body, key) } }
+        // Cualquier respuesta del servidor (aunque sea un error) confirma que hay conexión.
+        state.offline = result.exceptionOrNull() is java.io.IOException
+        return result.getOrThrow()
+    }
+
+    /** Envía los viajes pagados sin conexión. El servidor los cobra en orden y una sola vez. */
+    private suspend fun syncOffline(): Int {
+        val queue = state.offlineQueue
+        if (queue.isEmpty() || state.token.isBlank()) return 0
+        val tickets = org.json.JSONArray()
+        queue.forEach { t -> tickets.put(JSONObject().put("id", t.getString("id")).put("credentialId", t.getString("credentialId"))
+            .put("operator", t.getString("operator")).put("at", t.getLong("at")).put("signature", t.getString("signature"))) }
+        val r = api("/pay/offline", JSONObject().put("tickets", tickets))
+        val done = (0 until r.getJSONArray("results").length()).map { r.getJSONArray("results").getJSONObject(it).getString("id") }.toSet()
+        state.offlineQueue = state.offlineQueue.filterNot { it.getString("id") in done }
+        save()
+        state.wallet = api("/wallet")
+        val n = done.size
+        state.say(if (n == 1) "Registramos tu viaje sin conexión. Tu saldo ya está al día." else "Registramos $n viajes sin conexión. Tu saldo ya está al día.", Tone.SUCCESS, MoviMood.HAPPY)
+        return n
+    }
+
+    /** Pago sin conexión: firma el viaje en el celular y lo descuenta del último saldo confirmado. */
+    private fun payOffline(operator: String) {
+        val pricing = state.wallet?.optJSONObject("pricing")
+        val fare = pricing?.let { pe.moviwallet.passenger.connected.ui.Texts.fareFor(state.profile, it.optInt(operator.lowercase()), it) }
+        val available = state.estimatedBalance
+        if (fare == null || available == null) { state.say("Sin conexión no podemos cobrar todavía. Conéctate una vez para guardar tu saldo.", Tone.ERROR, MoviMood.WORRIED); return }
+        if (available < fare) {
+            state.payResult = JSONObject().put("status", "INSUFFICIENT").put("required", fare).put("balance", available).put("operator", operator).put("offline", true)
+            return
+        }
+        val id = UUID.randomUUID().toString(); val at = System.currentTimeMillis()
+        val signature = android.util.Base64.encodeToString(PassKeys.sign("MW-OFF|$id|${state.credential}|$operator|$at"), android.util.Base64.NO_WRAP)
+        state.offlineQueue = state.offlineQueue + JSONObject().put("id", id).put("credentialId", state.credential).put("operator", operator)
+            .put("at", at).put("signature", signature).put("amount", fare)
+        save()
+        state.payResult = JSONObject().put("status", "APPROVED").put("offline", true).put("operator", operator)
+            .put("entry", JSONObject().put("amount", fare).put("balance_after", available - fare))
+        state.mood = MoviMood.HAPPY
+    }
 
     /** Ejecuta una operación de red de una en una y traduce los errores a un aviso visible. */
-    private fun task(block: suspend () -> Unit) {
+    private fun task(silent: Boolean = false, block: suspend () -> Unit) {
         if (state.busy) return
         state.busy = true
-        state.message = ""
-        state.mood = MoviMood.IDLE
+        if (!silent) { state.message = ""; state.mood = MoviMood.IDLE }
         lifecycleScope.launch {
             try {
                 block()
@@ -120,7 +175,10 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
                 if (e is ApiError && e.status == 401) {
                     state.token = ""; state.wallet = null; PassGate.close(); save()
                 }
-                state.say(friendlyError(e), Tone.ERROR, MoviMood.WORRIED)
+                if (e is java.io.IOException) {
+                    // Sin conexión: el aviso fijo lo explica; aquí solo se recuerda si la persona hizo algo.
+                    if (!silent) state.say("Sin conexión. Puedes seguir pagando tus pasajes; recargas, envíos y solicitudes vuelven con internet.", Tone.INFO, MoviMood.WORRIED)
+                } else if (!silent || e is ApiError) state.say(friendlyError(e), Tone.ERROR, MoviMood.WORRIED)
             } finally {
                 state.busy = false
             }
@@ -172,14 +230,17 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         transfer(JSONObject().put("email", state.destination).put("amount", amount))
     }
 
-    override fun refresh() = task {
+    override fun refresh() = refreshWallet(silent = false)
+
+    private fun refreshWallet(silent: Boolean) = task(silent) {
+        val synced = syncOffline()
         state.wallet = api("/wallet")
         val ids = state.wallet!!.getJSONArray("credentials")
         if (state.credential.isNotBlank() && !PassKeys.exists()) { state.credential = ""; save() }
         if (state.credential.isNotBlank() && (0 until ids.length()).none { val item = ids.getJSONObject(it); item.getString("id") == state.credential && !item.getBoolean("revoked") }) {
             state.credential = ""; PassGate.close(); save()
         }
-        state.say("Saldo y solicitudes actualizados", Tone.SUCCESS)
+        if (synced == 0 && !silent) state.say("Saldo y solicitudes actualizados", Tone.SUCCESS)
     }
 
     override fun auth(register: Boolean, name: String, document: String, email: String, password: String) = task {
@@ -262,7 +323,11 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
             state.paying = true
             val started = elapsed()
             try {
-                val c = api("/pay/challenge", JSONObject().put("operator", operator))
+                val c = try { api("/pay/challenge", JSONObject().put("operator", operator)) } catch (e: java.io.IOException) {
+                    // Sin internet: el viaje se aprueba en el celular y se registra al volver la conexión.
+                    kotlinx.coroutines.delay((2200 - (elapsed() - started)).coerceAtLeast(600))
+                    payOffline(operator); return@task
+                }
                 val signature = android.util.Base64.encodeToString(PassKeys.sign(c.getString("payload")), android.util.Base64.NO_WRAP)
                 val r = api("/pay", JSONObject().put("challengeId", c.getString("id")).put("credentialId", state.credential).put("signature", signature), UUID.randomUUID().toString())
                 state.wallet = api("/wallet")

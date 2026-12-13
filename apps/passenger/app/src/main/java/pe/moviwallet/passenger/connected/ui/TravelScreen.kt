@@ -124,7 +124,8 @@ private fun PayResult(state: PassengerState, r: org.json.JSONObject) {
             PassIcon(Icons.Filled.CheckCircle, pulse = false, tint = Movi.Mint)
             Headline("¡Pago aprobado!")
             Text(Texts.money(e?.optInt("amount") ?: 0), color = Color.White, style = MaterialTheme.typography.displaySmall)
-            Body("Empresa $op · Saldo: ${Texts.money(e?.optInt("balance_after") ?: (state.balance ?: 0))}")
+            Body("Empresa $op · Saldo: ${Texts.money(e?.optInt("balance_after") ?: (state.estimatedBalance ?: 0))}")
+            if (r.optBoolean("offline")) Body("Pagado sin conexión. Se registrará cuando vuelva internet.")
             val saved = (e?.optInt("transfer_discount") ?: 0) + (e?.optInt("profile_discount") ?: 0)
             if (saved > 0) Body("Ahorraste ${Texts.moneyInline(saved)} en este viaje.")
             if ((e?.optInt("advance") ?: 0) > 0) Body("Usamos ${Texts.moneyInline(e!!.optInt("advance"))} de tu pasaje de emergencia.")
@@ -139,7 +140,8 @@ private fun PayResult(state: PassengerState, r: org.json.JSONObject) {
         "INSUFFICIENT" -> {
             PassIcon(Icons.Filled.Lock, pulse = false, tint = Movi.Sun)
             Headline("Saldo insuficiente")
-            Body("Necesitas ${Texts.moneyInline(r.optInt("required"))} y tienes ${Texts.moneyInline(r.optInt("balance"))}. No se cobró nada.")
+            Body("Necesitas ${Texts.moneyInline(r.optInt("required"))} y tienes ${Texts.moneyInline(r.optInt("balance"))}. No se cobró nada." +
+                if (r.optBoolean("offline")) " Sin conexión solo puedes usar tu saldo." else "")
             BigButton("Recargar saldo", onClick = { state.payResult = null; state.tab = PassengerTab.TOPUP }, container = Color.White, content = Movi.BlueDark)
             TextButton(onClick = { state.payResult = null }) { Text("Volver", color = Color.White) }
         }

@@ -107,6 +107,39 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
    const repaid=await repayFromTopup(c,w,balance,profile);return this.saveOperation(c,a.id,key,fp,{status:'APPROVED',entry,repaid:repaid.paid,balance:repaid.balance});});
   if(b.scenario==='TIMEOUT'&&fresh)fail(504,'Respuesta simulada perdida. Reintenta con la misma clave para consultar el resultado.');return result;
  }
+ /**
+  * Cobra un viaje con las reglas de tarifa, transbordo y pasaje de emergencia.
+  * offline=true: viaje pagado sin conexión que ya se aprobó en el celular; si el saldo real
+  * no alcanza, la diferencia queda como pasaje de emergencia y se paga con la próxima recarga.
+  */
+ async chargeTrip(c:PoolClient,userId:string,w:any,op:string,now:number,offline:boolean):Promise<Record<string,unknown>>{
+  if(w.last_operator===op&&w.last_tap&&Math.abs(now-w.last_tap.getTime())<30000)return {status:'REPEATED'};
+  const profile=await this.profile(c,userId),pricing=(await c.query('SELECT * FROM pricing')).rows[0],base=op==='A'?pricing.a:pricing.b;const fare=fareAt(profile,base,pricing,now);
+  const since=w.window_start?now-w.window_start.getTime():-1;const active=since>=0&&since<7200000;const discount=active&&!w.discount_used&&w.origin_operator!==op&&fare>0?Math.min(50,fare):0;const amount=fare-discount;
+  let advance=await advanceFor(c,w,amount);
+  if(advance===null){if(!offline)return {status:'INSUFFICIENT',required:amount,balance:w.balance};advance=Math.max(0,amount-w.balance)}
+  const balance=w.balance-(amount-advance);
+  await c.query('UPDATE wallets SET balance=$2,window_start=$3,origin_operator=$4,discount_used=$5,last_tap=$6,last_operator=$7,debt=debt+$8,debt_since=CASE WHEN $8>0 THEN COALESCE(debt_since,now()) ELSE debt_since END WHERE user_id=$1',[userId,balance,active||amount===0?w.window_start:new Date(now),active||amount===0?w.origin_operator:op,active?(w.discount_used||discount>0):false,new Date(now),op,advance]);
+  const entry=(await c.query("INSERT INTO entries(id,user_id,type,amount,balance_after,operator_id,profile,base,profile_discount,transfer_discount,advance,peer,created_at) VALUES($1,$2,'TRIP',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *",[randomUUID(),userId,amount,balance,op,profile,base,base-fare,discount,advance,offline?'SIN CONEXION':null,new Date(now)])).rows[0];
+  return {status:'APPROVED',entry};
+ }
+ /** Viajes pagados sin conexión: cada uno va firmado por la llave del celular y se cobra una sola vez, en orden. */
+ async syncOffline(a:Actor,raw:unknown){
+  const b=z.object({tickets:z.array(z.object({id:uuid,credentialId:uuid,operator:z.enum(['A','B']),at:z.number().int().positive(),signature:z.string().min(40).max(300)}).strict()).min(1).max(200)}).strict().parse(raw);
+  const results=[];
+  for(const t of [...b.tickets].sort((x,y)=>x.at-y.at)){
+   results.push(await this.transaction(async c=>{
+    const cred=(await c.query('SELECT * FROM credentials WHERE id=$1 AND user_id=$2',[t.credentialId,a.id])).rows[0];if(!cred)return {id:t.id,status:'INVALID'};
+    const publicKey=createPublicKey({key:Buffer.from(cred.public_key,'base64'),format:'der',type:'spki'});
+    if(!verify('sha256',Buffer.from(`MW-OFF|${t.id}|${t.credentialId}|${t.operator}|${t.at}`),publicKey,Buffer.from(t.signature,'base64')))return {id:t.id,status:'INVALID'};
+    if(t.at>Date.now()+300000)return {id:t.id,status:'INVALID'};
+    const w=(await c.query('SELECT * FROM wallets WHERE user_id=$1 FOR UPDATE',[a.id])).rows[0];
+    const fp=digest('offline:'+JSON.stringify(t));const previous=await this.previous(c,a.id,'off-'+t.id,fp);if(previous)return {id:t.id,...(previous as object)};
+    const result=await this.chargeTrip(c,a.id,w,t.operator,t.at,true);await this.saveOperation(c,a.id,'off-'+t.id,fp,result);return {id:t.id,...result};
+   }));
+  }
+  return {results};
+ }
  /** Validador del bus de una empresa: la cuenta de lector de ese operador. */
  async validator(operator:string):Promise<Actor>{const op=z.enum(['A','B']).parse(operator);const r=(await this.db.query("SELECT id,email,name,role,operator_id FROM users WHERE role='READER' AND operator_id=$1 ORDER BY created_at LIMIT 1",[op])).rows[0];if(!r)fail(503,'La empresa '+op+' no tiene validador disponible');return r}
  /** Pago desde el celular: el validador del bus emite el desafío y el pasajero lo firma con su llave protegida por huella o PIN. */
@@ -125,14 +158,7 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
    if(cred.revoked||!await this.identity(c,cred.user_id))fail(403,'Credencial revocada o identidad vencida');if(challenge.consumed||challenge.expires_at.getTime()<=Date.now())fail(409,'Desafío utilizado o vencido');
    const publicKey=createPublicKey({key:Buffer.from(cred.public_key,'base64'),format:'der',type:'spki'});if(!verify('sha256',Buffer.from(challenge.payload),publicKey,Buffer.from(b.signature,'base64')))fail(403,'Firma inválida');
    await c.query('UPDATE challenges SET consumed=true WHERE id=$1',[challenge.id]);const now=Date.now(),op=challenge.operator_id;
-   if(w.last_operator===op&&w.last_tap&&now-w.last_tap.getTime()<30000)return this.saveOperation(c,cred.user_id,key,fp,{status:'REPEATED'});
-   const profile=await this.profile(c,cred.user_id),pricing=(await c.query('SELECT * FROM pricing')).rows[0],base=op==='A'?pricing.a:pricing.b;const fare=fareAt(profile,base,pricing,now);
-   const active=w.window_start&&now-w.window_start.getTime()<7200000;const discount=active&&!w.discount_used&&w.origin_operator!==op&&fare>0?Math.min(50,fare):0;const amount=fare-discount;
-   // Si el saldo no alcanza, se intenta el pasaje de emergencia (tarjeta vinculada y límite disponible).
-   const advance=await advanceFor(c,w,amount);
-   if(advance===null)return this.saveOperation(c,cred.user_id,key,fp,{status:'INSUFFICIENT',required:amount,balance:w.balance});
-   const balance=w.balance-(amount-advance);await c.query('UPDATE wallets SET balance=$2,window_start=$3,origin_operator=$4,discount_used=$5,last_tap=$6,last_operator=$7,debt=debt+$8,debt_since=CASE WHEN $8>0 THEN COALESCE(debt_since,now()) ELSE debt_since END WHERE user_id=$1',[cred.user_id,balance,active||amount===0?w.window_start:new Date(now),active||amount===0?w.origin_operator:op,active?(w.discount_used||discount>0):false,new Date(now),op,advance]);
-   const entry=(await c.query("INSERT INTO entries(id,user_id,type,amount,balance_after,operator_id,profile,base,profile_discount,transfer_discount,advance) VALUES($1,$2,'TRIP',$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *",[randomUUID(),cred.user_id,amount,balance,op,profile,base,base-fare,discount,advance])).rows[0];return this.saveOperation(c,cred.user_id,key,fp,{status:'APPROVED',entry});
+   return this.saveOperation(c,cred.user_id,key,fp,await this.chargeTrip(c,cred.user_id,w,op,now,false));
   });
  }
  async admin(){return {pricing:(await this.db.query('SELECT * FROM pricing')).rows[0],totals:(await this.db.query("SELECT type,operator_id,count(*)::int AS count,sum(amount)::bigint AS total FROM entries GROUP BY type,operator_id ORDER BY type,operator_id")).rows,users:(await this.db.query("SELECT id,name,email,role,created_at FROM users WHERE role='USER' ORDER BY created_at DESC LIMIT 200")).rows,applications:(await this.db.query("SELECT a.*,EXISTS(SELECT FROM attachments f WHERE f.application_id=a.id) AS photos,u.name,u.email,CASE WHEN a.status='APPROVED' AND a.expires_at<=now() THEN 'EXPIRED' ELSE a.status END AS effective_status FROM applications a JOIN users u ON a.user_id=u.id ORDER BY a.created_at DESC LIMIT 200")).rows,entries:(await this.db.query('SELECT e.*,u.email FROM entries e JOIN users u ON u.id=e.user_id ORDER BY e.created_at DESC LIMIT 200')).rows,credentials:(await this.db.query('SELECT c.id,c.user_id,c.revoked,u.email FROM credentials c JOIN users u ON u.id=c.user_id ORDER BY c.created_at DESC LIMIT 200')).rows,advances:(await this.db.query('SELECT u.name,u.email,w.debt,w.debt_since,w.advance_blocked,c.brand,c.last4 FROM wallets w JOIN users u ON u.id=w.user_id LEFT JOIN cards c ON c.user_id=w.user_id WHERE w.debt>0 OR w.advance_blocked ORDER BY w.debt_since')).rows,audit:(await this.db.query('SELECT * FROM audit ORDER BY id DESC LIMIT 100')).rows}}

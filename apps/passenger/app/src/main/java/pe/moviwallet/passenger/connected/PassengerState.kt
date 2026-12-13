@@ -67,12 +67,18 @@ class PassengerState {
     /** Pago del pasaje: se está enviando y su resultado (respuesta de /pay). */
     var paying by mutableStateOf(false)
     var payResult by mutableStateOf<JSONObject?>(null)
+    /** Sin conexión con el servidor (el último intento falló por red). */
+    var offline by mutableStateOf(false)
+    /** Viajes pagados sin conexión, firmados por el celular, que faltan enviar al servidor. */
+    var offlineQueue by mutableStateOf<List<JSONObject>>(emptyList())
     var verifying by mutableStateOf(false)
     var verifyResult by mutableStateOf<JSONObject?>(null)
 
     val signedIn get() = token.isNotBlank()
     val identityApproved get() = wallet?.optBoolean("identityApproved") == true
     val balance get() = wallet?.optJSONObject("wallet")?.optInt("balance")
+    /** Saldo confirmado menos los viajes sin conexión que aún no se registran. */
+    val estimatedBalance get() = balance?.let { it - offlineQueue.sumOf { t -> t.optInt("amount") } }
     /** Pasaje de emergencia: límite, deuda, fecha de cobro y tarjeta vinculada. */
     val advance get() = wallet?.optJSONObject("advance")
     val card get() = advance?.optJSONObject("card")

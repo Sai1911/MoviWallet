@@ -224,3 +224,19 @@ test('Pago desde el celular: firma con la llave del pasajero, sin lector',async(
  assert.equal((await request('/pay',u.token,body,randomUUID())).code,409);
  assert.ok((await request('/wallet',u.token)).body.wallet.balance<1000);
 });
+
+test('Viajes sin conexión: firmados en el celular, se cobran una vez y el faltante pasa a pasaje de emergencia',async()=>{
+ const u=await readyDirect();
+ await request('/topups',u.token,{amount:500},randomUUID());
+ const ticket=(operator:string,at:number)=>{const id=randomUUID();return {id,credentialId:u.credential,operator,at,signature:sign('sha256',Buffer.from(`MW-OFF|${id}|${u.credential}|${operator}|${at}`),u.keys.privateKey).toString('base64')}};
+ const now=Date.now();
+ const t1=ticket('A',now-600000),t2=ticket('B',now-300000),t3=ticket('A',now-60000),t4=ticket('B',now-1000);
+ const bad={...ticket('A',now),signature:t1.signature};
+ const r=await request('/pay/offline',u.token,{tickets:[t2,t1,bad]});assert.equal(r.code,201);
+ const byId=Object.fromEntries(r.body.results.map((x:any)=>[x.id,x]));
+ assert.equal(byId[t1.id].status,'APPROVED');assert.equal(byId[t2.id].status,'APPROVED');assert.equal(byId[bad.id].status,'INVALID');
+ assert.ok(byId[t2.id].entry.transfer_discount>0);assert.equal(byId[t1.id].entry.peer,'SIN CONEXION');
+ const again=await request('/pay/offline',u.token,{tickets:[t1]});assert.equal(again.body.results[0].entry.id,byId[t1.id].entry.id);
+ await request('/pay/offline',u.token,{tickets:[t3,t4]});
+ const w=(await request('/wallet',u.token)).body;assert.equal(w.wallet.balance,0);assert.ok(w.advance.debt>0);
+});

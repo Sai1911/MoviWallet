@@ -35,7 +35,7 @@ import pe.moviwallet.passenger.ui.components.BalanceCard
 @Composable
 fun HomeScreen(state: PassengerState, actions: PassengerActions) {
     val wallet = state.wallet
-    val balance = state.balance
+    val balance = state.estimatedBalance
     if (wallet == null || balance == null) {
         Panel { Text(if (state.busy) "Consultando tu saldo…" else "No pudimos mostrar tu saldo. Toca el botón de actualizar.", style = MaterialTheme.typography.bodyLarge) }
     } else {
