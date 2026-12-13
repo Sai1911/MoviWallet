@@ -1,0 +1,84 @@
+package pe.moviwallet.passenger.connected
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONObject
+import pe.moviwallet.passenger.ui.components.MoviMood
+
+/** Tono del aviso que se muestra arriba de cada pantalla. Siempre va con ícono y texto, no solo color. */
+enum class Tone { INFO, SUCCESS, ERROR }
+
+/** Secciones de la barra inferior. */
+enum class PassengerTab(val label: String) {
+    HOME("Inicio"), TRAVEL("Viajar"), HISTORY("Historial"), ACCOUNT("Mi cuenta")
+}
+
+/** Diálogos de la billetera conectada. */
+object Dialogs {
+    const val NONE = ""
+    const val SEND = "send"
+    const val VERIFY = "verify"
+    const val RESET = "reset"
+    const val HELP = "help"
+    const val REVOKE = "revoke"
+    const val LOGOUT = "logout"
+}
+
+/** Estado observable de la billetera conectada; lo modifica [ConnectedActivity] y lo dibujan las pantallas. */
+class PassengerState {
+    var base by mutableStateOf("http://10.0.2.2:3001")
+    var token by mutableStateOf("")
+    var credential by mutableStateOf("")
+    var accountEmail by mutableStateOf("")
+    var wallet by mutableStateOf<JSONObject?>(null)
+    var message by mutableStateOf("")
+    var tone by mutableStateOf(Tone.INFO)
+    var mood by mutableStateOf(MoviMood.IDLE)
+    var busy by mutableStateOf(false)
+    var pending by mutableStateOf<JSONObject?>(null)
+    var doc by mutableStateOf<String?>(null)
+    var portrait by mutableStateOf<String?>(null)
+    var dialog by mutableStateOf(Dialogs.NONE)
+    var destination by mutableStateOf("")
+    var amountText by mutableStateOf("")
+    var filter by mutableStateOf("Todos")
+    var confirmSend by mutableStateOf(false)
+    var receipt by mutableStateOf<JSONObject?>(null)
+    var tab by mutableStateOf(PassengerTab.HOME)
+    /** Fin del pase habilitado, en SystemClock.elapsedRealtime(); 0 si está cerrado. */
+    var passUntil by mutableLongStateOf(0L)
+    /** true cuando el lector ya recibió la firma del pase. */
+    var passSent by mutableStateOf(false)
+    var largeText by mutableStateOf(false)
+
+    val signedIn get() = token.isNotBlank()
+    val identityApproved get() = wallet?.optBoolean("identityApproved") == true
+    val balance get() = wallet?.optJSONObject("wallet")?.optInt("balance")
+
+    fun say(text: String, tone: Tone = Tone.INFO, mood: MoviMood = this.mood) {
+        message = text; this.tone = tone; this.mood = mood
+    }
+}
+
+/** Acciones que las pantallas piden a la actividad. */
+interface PassengerActions {
+    fun auth(register: Boolean, name: String, document: String, email: String, password: String)
+    fun refresh()
+    fun logout()
+    fun topup(amount: Int)
+    fun retryPending()
+    fun transferReviewed()
+    fun bind()
+    fun unlock()
+    fun passFinished()
+    fun revoke()
+    fun submitApplication(kind: String, reference: String, evidence: String, onSent: () -> Unit)
+    fun pickDocument()
+    fun pickPortrait()
+    fun requestCode(address: String, purpose: String)
+    fun confirmCode(address: String, purpose: String, code: String, password: String)
+    fun setLargeText(enabled: Boolean)
+    fun dismissMessage()
+}

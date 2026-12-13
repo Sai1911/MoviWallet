@@ -12,6 +12,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
@@ -22,12 +31,17 @@ import java.net.URI
 import java.util.UUID
 
 private class ApiError(val status:Int,message:String):Exception(message)
+private enum class Kind{OK,WARN,ERROR}
+private data class Outcome(val kind:Kind,val title:String,val detail:String,val extra:String?=null)
+private val Brand=Color(0xFF2457F5)
+private val Muted=Color(0xFF4A536E)
 class MainActivity:ComponentActivity(),NfcAdapter.ReaderCallback {
     private var base by mutableStateOf("http://10.0.2.2:3001")
     private var email by mutableStateOf("lector.a@moviwallet.test")
     private var token by mutableStateOf("")
     private var operator by mutableStateOf("")
     private var message by mutableStateOf("")
+    private var outcome by mutableStateOf<Outcome?>(null)
     private var busy by mutableStateOf(false)
     private var latencyMs by mutableStateOf<Long?>(null)
     private var challenge by mutableStateOf<JSONObject?>(null)
@@ -62,19 +76,20 @@ class MainActivity:ComponentActivity(),NfcAdapter.ReaderCallback {
     }
     private suspend fun submit(){
         val p=pending?:return
-        check(p.getString("email")==email.trim().lowercase()&&p.getString("base")==base){"Ingresa con el mismo lector y servidor del cobro pendiente"}
+        check(p.getString("email")==email.trim().lowercase()&&p.getString("base")==base){"Ingresa con la misma cuenta de lector para terminar el cobro anterior"}
         val started=android.os.SystemClock.elapsedRealtime()
         try {
             val result=api("/taps",p.getJSONObject("body"),p.getString("key"))
             persist(null)
             val entry=result.optJSONObject("entry")
             fun money(cents:Int)="S/ %.2f".format(java.util.Locale.US,cents/100.0)
-            message=when(result.optString("status")) {
-                "APPROVED"->"Viaje aprobado\nCobro: ${money(entry!!.getInt("amount"))}\nSaldo: ${money(entry.getInt("balance_after"))}\nComprobante: ${entry.getString("id")}"
-                "REPEATED"->"Lectura repetida: no se cobró otro viaje."
-                "INSUFFICIENT"->"Saldo insuficiente. Necesitas ${money(result.getInt("required"))}. No se realizó el cobro."
-                else->"Resultado recibido. Consulta el historial del pasajero."
+            outcome=when(result.optString("status")) {
+                "APPROVED"->Outcome(Kind.OK,"Viaje aprobado","Cobro ${money(entry!!.getInt("amount"))} · Saldo ${money(entry.getInt("balance_after"))}","Comprobante ${entry.getString("id")}")
+                "REPEATED"->Outcome(Kind.WARN,"Ya se cobró este viaje","No se cobró otra vez.")
+                "INSUFFICIENT"->Outcome(Kind.ERROR,"Saldo insuficiente","Necesita ${money(result.getInt("required"))}. No se cobró nada.")
+                else->Outcome(Kind.WARN,"Resultado recibido","Revisa el historial del pasajero.")
             }
+            message=""
         }catch(e:ApiError){
             // Un 401 requiere volver a ingresar; un error de red/5xx conserva el reintento.
             if(e.status in 400..499&&e.status!=401)persist(null)
@@ -90,12 +105,12 @@ class MainActivity:ComponentActivity(),NfcAdapter.ReaderCallback {
             busy=true;challenge=null
             try {
                 val response=withContext(Dispatchers.IO){
-                    val iso=IsoDep.get(tag)?:error("Acerca el teléfono pasajero compatible con HCE")
+                    val iso=IsoDep.get(tag)?:error("Este teléfono no es compatible. Pide al pasajero que use MoviWallet.")
                     try {
                         iso.connect();iso.timeout=5000
                         val aid=byteArrayOf(0xF0.toByte(),0x4D,0x4F,0x56,0x49,0x57,0x41,0x4C,0x4C,0x45,0x54)
                         fun payload(response:ByteArray):ByteArray {
-                            check(response.size>=2&&response[response.size-2]==0x90.toByte()&&response.last()==0.toByte()) {"Pase bloqueado. Autoriza con biometría y vuelve a preparar el viaje."}
+                            check(response.size>=2&&response[response.size-2]==0x90.toByte()&&response.last()==0.toByte()) {"El pasajero debe confirmar con su huella antes de acercar el teléfono."}
                             return response.copyOf(response.size-2)
                         }
                         payload(iso.transceive(byteArrayOf(0,0xA4.toByte(),4,0,aid.size.toByte())+aid))
@@ -108,39 +123,86 @@ class MainActivity:ComponentActivity(),NfcAdapter.ReaderCallback {
                 val body=JSONObject().put("challengeId",c.getString("id")).put("credentialId",pieces[0]).put("signature",pieces[1])
                 persist(JSONObject().put("body",body).put("key",UUID.randomUUID().toString()).put("email",email.trim().lowercase()).put("base",base))
                 submit()
-            }catch(e:Exception){if(e is ApiError&&e.status==401)token="";message=e.message?:"Lectura interrumpida. Vuelve a preparar el viaje."}finally{busy=false}
+            }catch(e:Exception){if(e is ApiError&&e.status==401)token="";message=e.message?:"Lectura interrumpida. Toca Cobrar pasaje otra vez."}finally{busy=false}
         }
     }
     @Composable private fun Screen(){
         var password by remember {mutableStateOf("")}
-        Scaffold {padding->Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
-            Text("MoviWallet Lector",style=MaterialTheme.typography.headlineMedium)
-            Text("Validación de viajes")
-            latencyMs?.let { Text("Última consulta al servidor: $it ms") }
-            if(message.isNotBlank())Text(message)
+        var showServer by remember {mutableStateOf(false)}
+        Scaffold(containerColor=Color(0xFFF4F6FB)) {padding->Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Box(Modifier.size(52.dp).background(Brand,RoundedCornerShape(16.dp)),contentAlignment=Alignment.Center){Icon(Icons.Filled.Contactless,null,tint=Color.White,modifier=Modifier.size(30.dp))}
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)){
+                    Text("MoviWallet Lector",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,modifier=Modifier.semantics{heading()})
+                    Text(if(token.isBlank())"Validador de pasajes" else "Empresa $operator",style=MaterialTheme.typography.bodyLarge,color=Muted)
+                }
+            }
+            outcome?.let { ResultCard(it) }
+            if(message.isNotBlank())Surface(color=Color(0xFFE8EEFF),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()){
+                Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){
+                    Icon(Icons.Filled.Info,null,tint=Brand);Spacer(Modifier.width(10.dp))
+                    Text(message,style=MaterialTheme.typography.bodyLarge,color=Color(0xFF1739B8),modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+                }
+            }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(token.isBlank()){
-                OutlinedTextField(base,{base=it.trim()},label={Text("Servidor local (URL)")},modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=pending==null)
-                OutlinedTextField(email,{email=it.trim()},label={Text("Correo del lector")},modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=pending==null)
-                OutlinedTextField(password,{password=it},label={Text("Contraseña del lector")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true)
-                Button(onClick={val pass=password;password="";task{
-                    val result=api("/auth/login",JSONObject().put("email",email).put("password",pass));val user=result.getJSONObject("user")
-                    token=result.getString("token")
-                    if(user.getString("role")!="READER"){api("/auth/logout",JSONObject());token="";error("Se requiere una cuenta de lector")}
-                    operator=user.getString("operator");message="Lector autorizado para operador $operator"
-                }},enabled=!busy){Text("Ingresar como lector")}
+                Panel{
+                    Text("Ingresa con la cuenta del lector",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.SemiBold)
+                    OutlinedTextField(email,{email=it.trim()},label={Text("Correo del lector")},modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=pending==null,shape=RoundedCornerShape(16.dp))
+                    OutlinedTextField(password,{password=it},label={Text("Contraseña")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(16.dp))
+                    Big("Ingresar",Icons.Filled.Login,enabled=!busy&&password.isNotBlank()){val pass=password;password="";task{
+                        val result=api("/auth/login",JSONObject().put("email",email).put("password",pass));val user=result.getJSONObject("user")
+                        token=result.getString("token")
+                        if(user.getString("role")!="READER"){api("/auth/logout",JSONObject());token="";error("Esta cuenta no es de un lector")}
+                        operator=user.getString("operator");message="Lector listo para la Empresa $operator"
+                    }}
+                    TextButton(onClick={showServer=!showServer},modifier=Modifier.heightIn(min=48.dp)){Icon(Icons.Filled.Settings,null);Spacer(Modifier.width(6.dp));Text("Conexión")}
+                    if(showServer)OutlinedTextField(base,{base=it.trim()},label={Text("Dirección del servidor")},modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=pending==null,shape=RoundedCornerShape(16.dp))
+                }
             }else{
-                Text("Operador $operator",style=MaterialTheme.typography.headlineLarge)
-                Text("El operador está asignado a tu cuenta por el servidor.")
-                Button(onClick={task{
-                    check(NfcAdapter.getDefaultAdapter(this@MainActivity)?.isEnabled==true){"Este teléfono necesita NFC activado"}
-                    challenge=api("/reader/challenges",JSONObject());message="Desafío preparado por 30 segundos. El pasajero debe autorizar con biometría y acercar ambos teléfonos."
-                }},enabled=!busy&&pending==null){Text("Preparar viaje NFC")}
-                if(challenge!=null)Text("Esperando el teléfono pasajero…")
-                if(pending!=null){Text("Cobro pendiente de confirmación. No prepares otro viaje hasta consultar el resultado.");Button(onClick={task{submit()}},enabled=!busy){Text("Consultar cobro pendiente")}}
-                TextButton(onClick={task{api("/auth/logout",JSONObject());token="";challenge=null;message="Sesión cerrada"}},enabled=!busy){Text("Cerrar sesión")}
+                val waiting=challenge!=null
+                Surface(shape=RoundedCornerShape(28.dp),color=if(waiting)Brand else Color(0xFF0B1F4B),modifier=Modifier.fillMaxWidth()){
+                    Column(Modifier.padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
+                        Icon(if(waiting)Icons.Filled.Contactless else Icons.Filled.DirectionsBus,null,tint=Color.White,modifier=Modifier.size(72.dp))
+                        Text(if(waiting)"Acerque su celular" else "Listo para cobrar",style=MaterialTheme.typography.headlineMedium,color=Color.White,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+                        Text(if(waiting)"El pasajero confirma con su huella y acerca el teléfono." else "Toca el botón cuando llegue un pasajero.",style=MaterialTheme.typography.bodyLarge,color=Color.White,textAlign=TextAlign.Center)
+                        if(!waiting)Big("Cobrar pasaje",Icons.Filled.Contactless,enabled=!busy&&pending==null,container=Color.White,content=Brand){task{
+                            check(NfcAdapter.getDefaultAdapter(this@MainActivity)?.isEnabled==true){"Activa NFC en este teléfono"}
+                            outcome=null
+                            challenge=api("/reader/challenges",JSONObject());message=""
+                        }}
+                    }
+                }
+                if(pending!=null)Panel(Color(0xFFFFF3DD)){
+                    Text("El último cobro no terminó. Consulta el resultado antes de cobrar otro.",style=MaterialTheme.typography.bodyLarge,color=Color(0xFF7A3E00))
+                    Big("Consultar cobro pendiente",Icons.Filled.Refresh,enabled=!busy,container=Color(0xFF7A3E00)){task{submit()}}
+                }
+                latencyMs?.let { Text("Respuesta del servidor: $it ms",style=MaterialTheme.typography.bodyMedium,color=Muted) }
+                OutlinedButton(onClick={task{api("/auth/logout",JSONObject());token="";challenge=null;outcome=null;message="Sesión cerrada"}},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp),shape=RoundedCornerShape(18.dp)){Icon(Icons.Filled.Logout,null);Spacer(Modifier.width(8.dp));Text("Cerrar sesión")}
             }
-            Text("Mantén ambas pantallas encendidas. En el pasajero abre Billetera conectada → Pase. Un reintento conserva la misma clave para no cobrar dos veces.")
         }}
+    }
+    @Composable private fun Panel(color:Color=Color.White,content:@Composable ColumnScope.()->Unit){
+        Surface(color=color,shape=RoundedCornerShape(22.dp),modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp),content=content)}
+    }
+    @Composable private fun Big(text:String,icon:androidx.compose.ui.graphics.vector.ImageVector,enabled:Boolean,container:Color=Brand,content:Color=Color.White,onClick:()->Unit){
+        Button(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp),shape=RoundedCornerShape(18.dp),colors=ButtonDefaults.buttonColors(containerColor=container,contentColor=content)){
+            Icon(icon,null);Spacer(Modifier.width(10.dp));Text(text,style=MaterialTheme.typography.titleMedium)
+        }
+    }
+    /** Resultado grande y con ícono para leerlo de un vistazo, sin depender solo del color. */
+    @Composable private fun ResultCard(o:Outcome){
+        val (bg,icon)=when(o.kind){Kind.OK->Color(0xFF0B6B4F) to Icons.Filled.CheckCircle;Kind.WARN->Color(0xFF8A4B00) to Icons.Filled.Warning;Kind.ERROR->Color(0xFFAE2A36) to Icons.Filled.Cancel}
+        Surface(color=bg,shape=RoundedCornerShape(24.dp),modifier=Modifier.fillMaxWidth().semantics(mergeDescendants=true){liveRegion=LiveRegionMode.Assertive}){
+            Row(Modifier.padding(20.dp),verticalAlignment=Alignment.CenterVertically){
+                Icon(icon,null,tint=Color.White,modifier=Modifier.size(56.dp));Spacer(Modifier.width(14.dp))
+                Column{
+                    Text(o.title,style=MaterialTheme.typography.headlineSmall,color=Color.White,fontWeight=FontWeight.Bold)
+                    Text(o.detail,style=MaterialTheme.typography.titleMedium,color=Color.White)
+                    o.extra?.let{Text(it,style=MaterialTheme.typography.bodyMedium,color=Color.White)}
+                }
+            }
+        }
     }
 }
