@@ -87,7 +87,7 @@ La app se abre con **huella, rostro o el PIN del celular** (en el emulador de la
 3. Se muestra el pago con NFC y en un par de segundos sale **¡Pago aprobado!** con el monto, la empresa y el saldo. No pide huella otra vez: ya la pidió al abrir la app.
 4. Para el transbordo, paga después en la otra empresa antes de que pasen 2 horas: se descuentan S/ 0.50.
 
-Cómo funciona por dentro: el validador del bus de esa empresa emite un desafío de un solo uso, el celular lo firma con su llave guardada en el hardware del teléfono y la API cobra. En esta versión el desafío viaja por internet en lugar de por NFC, así se puede presentar con un solo celular o con el emulador. El módulo **reader** sigue en el repositorio para quien quiera probar el cobro con dos celulares reales.
+Cómo funciona por dentro: el validador del bus de esa empresa emite un desafío de un solo uso, el celular lo firma con su llave guardada en el hardware del teléfono y la API cobra. En esta versión el desafío viaja por internet en lugar de por NFC, así se puede presentar con un solo celular o con el emulador.
 
 ## Pagar sin internet
 
