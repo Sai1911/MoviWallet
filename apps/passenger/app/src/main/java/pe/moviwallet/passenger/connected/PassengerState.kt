@@ -30,6 +30,7 @@ object Dialogs {
     const val REVOKE = "revoke"
     const val LOGOUT = "logout"
     const val CARD = "card"
+    const val PASSWORD = "password"
 }
 
 /** Estado observable de la billetera conectada; lo modifica [ConnectedActivity] y lo dibujan las pantallas. */
@@ -116,6 +117,7 @@ interface PassengerActions {
     fun verifyIdentity(dni: String)
     fun requestCode(address: String, purpose: String)
     fun confirmCode(address: String, purpose: String, code: String, password: String)
+    fun changePassword(current: String, password: String)
     fun setLargeText(enabled: Boolean)
     fun linkCard(number: String, month: Int, year: Int, cvv: String, holder: String)
     fun removeCard()

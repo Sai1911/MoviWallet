@@ -36,6 +36,7 @@ fun PassengerDialogs(state: PassengerState, actions: PassengerActions) {
     when (state.dialog) {
         Dialogs.SEND -> SendDialog(state, actions)
         Dialogs.VERIFY, Dialogs.RESET -> CodeDialog(state, actions, state.dialog)
+        Dialogs.PASSWORD -> PasswordDialog(state, actions)
         Dialogs.HELP -> HelpDialog { state.dialog = Dialogs.NONE }
         Dialogs.CARD -> CardDialog(state, actions)
         Dialogs.REVOKE -> ConfirmDialog(
@@ -121,6 +122,42 @@ private fun CodeDialog(state: PassengerState, actions: PassengerActions, purpose
         confirmButton = {
             Button(enabled = !state.busy && code.length == 8 && (purpose != Dialogs.RESET || password.length >= 12),
                 onClick = { actions.confirmCode(address, purpose, code, password) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Confirmar") }
+        },
+        dismissButton = { TextButton(enabled = !state.busy, onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancelar") } }
+    )
+}
+
+/** Cambio de contraseña con la sesión abierta. No necesita correo: pide la contraseña actual. */
+@Composable
+private fun PasswordDialog(state: PassengerState, actions: PassengerActions) {
+    var current by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var repeat by remember { mutableStateOf("") }
+    val close = { if (!state.busy) state.dialog = Dialogs.NONE }
+    val mismatch = repeat.isNotEmpty() && repeat != password
+    val same = password.isNotEmpty() && password == current
+    val field = @Composable { value: String, onChange: (String) -> Unit, label: String, hint: String?, error: Boolean ->
+        OutlinedTextField(value, onChange, label = { Text(label) }, supportingText = hint?.let { { Text(it) } }, isError = error,
+            visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !state.busy,
+            shape = RoundedCornerShape(16.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth())
+    }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Cambiar contraseña") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                field(current, { current = it }, "Contraseña actual", null, false)
+                field(password, { password = it }, "Contraseña nueva", if (same) "Debe ser distinta de la actual" else "Mínimo 12 caracteres", same)
+                field(repeat, { repeat = it }, "Repite la contraseña nueva", if (mismatch) "No coincide con la nueva" else null, mismatch)
+                Text("Este celular sigue dentro. Se cerrará tu sesión en los demás.", style = MaterialTheme.typography.bodyMedium, color = Movi.InkMuted)
+                if (state.message.isNotBlank()) Text(state.message, style = MaterialTheme.typography.bodyLarge, color = Movi.ErrorInk,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+        },
+        confirmButton = {
+            Button(enabled = !state.busy && current.isNotEmpty() && password.length >= 12 && password == repeat && !same,
+                onClick = { actions.changePassword(current, password) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Guardar") }
         },
         dismissButton = { TextButton(enabled = !state.busy, onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancelar") } }
     )

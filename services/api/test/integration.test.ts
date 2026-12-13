@@ -2,7 +2,7 @@ import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {Pool} from 'pg';
 import {spawn,ChildProcess} from 'node:child_process';
-import {createHash,generateKeyPairSync,randomUUID,sign} from 'node:crypto';
+import {createHash,generateKeyPairSync,randomBytes,randomUUID,scryptSync,sign} from 'node:crypto';
 const pool=new Pool({connectionString:process.env.DATABASE_URL});
 const schema='movi_test_'+Date.now();let processApi:ChildProcess;let admin='',readerA='',readerB='';let logs='';
 const base='http://127.0.0.1:3002/api/v1';
@@ -260,4 +260,21 @@ test('Padrones desde el panel: alta, revalidación de pendientes y baja',async()
  assert.equal((await request('/admin/registry/estudiantes/remove',admin,{dni:'72345618'})).code,400);
  assert.equal((await request('/admin/registry/estudiantes/remove',admin,{dni:'72345618',nivel:'UNIVERSITARIO'})).code,201);
  assert.equal((await request('/admin/registry/pnp/remove',admin,{dni:'72345618'})).code,404);
+});
+
+test('Cambiar contraseña con la sesión abierta: pide la actual y cierra las otras sesiones',async()=>{
+ const email=randomUUID()+'@example.test';const old='Laboratorio-Prueba-123',neu='Nueva-Clave-Segura-2026';
+ // Cuenta y sesiones creadas en la base para no consumir el límite de intentos de /auth.
+ const id=randomUUID(),salt=randomBytes(16).toString('hex');
+ await pool.query(`INSERT INTO ${schema}.users(id,email,name,document,password_hash,role) VALUES($1,$2,'Persona ficticia','00000000',$3,'USER')`,[id,email,salt+':'+scryptSync(old,salt,64).toString('hex')]);
+ await pool.query(`INSERT INTO ${schema}.wallets(user_id) VALUES($1)`,[id]);
+ const session=async()=>{const token=randomUUID().replace(/-/g,'');await pool.query(`INSERT INTO ${schema}.sessions VALUES($1,$2,now()+interval '1 hour')`,[createHash('sha256').update(token).digest('hex'),id]);return token};
+ const t=await session(),other=await session();
+ assert.equal((await request('/auth/password',t,{current:'incorrecta-123456',password:neu})).code,403);
+ assert.equal((await request('/auth/password',t,{current:old,password:'corta'})).code,400);
+ assert.equal((await request('/auth/password',t,{current:old,password:old})).code,400);
+ assert.equal((await request('/auth/password',t,{current:old,password:neu})).code,201);
+ assert.equal((await request('/wallet',t)).code,200);assert.equal((await request('/wallet',other)).code,401);
+ const row=(await pool.query(`SELECT password_hash FROM ${schema}.users WHERE id=$1`,[id])).rows[0].password_hash.split(':');
+ assert.equal(scryptSync(neu,row[0],64).toString('hex'),row[1]);
 });

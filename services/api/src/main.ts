@@ -36,6 +36,7 @@ class ApiController {
  @Get('health') health(){return {ok:true,version:'0.5.0'}}
  @Post('auth/register') register(@Body() b:unknown){return this.s.register(b)}
  @Post('auth/login') login(@Body() b:unknown){return this.s.login(b)}
+ @Post('auth/password') async password(@Headers('authorization') h:string,@Body() b:unknown){return this.s.changePassword(await this.s.actor(h,['USER']),h,b)}
  @Post('auth/logout') async logout(@Headers('authorization') h:string){await this.s.actor(h);return this.s.logout(h)}
  @Get('wallet') async wallet(@Headers('authorization') h:string){return this.s.wallet(await this.s.actor(h,['USER']))}
  @Post('applications') async apply(@Headers('authorization') h:string,@Body() b:unknown){return this.s.apply(await this.s.actor(h,['USER']),b)}
@@ -66,5 +67,5 @@ async function start(){const app=await NestFactory.create<NestExpressApplication
  if(panel&&existsSync(panel)){app.use(helmet({contentSecurityPolicy:{directives:{scriptSrc:["'self'","'unsafe-inline'"],imgSrc:["'self'",'data:','blob:']}}}));app.useStaticAssets(panel,{extensions:['html']});}
  else app.use(helmet());app.enableCors({origin:process.env.ADMIN_ORIGIN??'http://localhost:3000',allowedHeaders:['Content-Type','Authorization','Idempotency-Key'],methods:['GET','POST','OPTIONS']});
  const attempts=new Map<string,{count:number;until:number}>();app.use((req:any,res:any,next:any)=>{if(req.path.startsWith('/api/v1/auth/')){const now=Date.now();for(const[k,v]of attempts)if(v.until<now)attempts.delete(k);const key=req.ip+':'+req.path;const v=attempts.get(key)??{count:0,until:now+60000};v.count++;attempts.set(key,v);if(v.count>30)return res.status(429).json({message:'Demasiados intentos. Espera un minuto.'});}next()});
- app.useGlobalFilters(new Errors());app.enableShutdownHooks();await app.listen(Number(process.env.PORT??process.env.API_PORT??3001),'0.0.0.0');}
+ app.useGlobalFilters(new Errors());app.enableShutdownHooks();await app.listen(Number(process.env.PORT??process.env.API_PORT??3001),process.env.API_HOST||'0.0.0.0');}
 start().catch(e=>{console.error(e);process.exitCode=1});

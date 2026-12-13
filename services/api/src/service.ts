@@ -64,6 +64,15 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
   const token=randomBytes(32).toString('hex');await this.db.query("INSERT INTO sessions VALUES($1,$2,now()+interval '8 hours')",[digest(token),rows[0].id]);
   return {token,user:{id:rows[0].id,email:rows[0].email,name:rows[0].name,role:rows[0].role,operator:rows[0].operator_id}};
  }
+ /** Cambio de contraseña con la sesión abierta: pide la actual y cierra las demás sesiones (este celular sigue dentro y vinculado). */
+ async changePassword(a:Actor,header:string,raw:unknown){const b=z.object({current:z.string().max(128),password}).strict().parse(raw);
+  if(b.current===b.password)fail(400,'La contraseña nueva debe ser distinta de la actual');
+  return this.transaction(async c=>{const row=(await c.query('SELECT password_hash FROM users WHERE id=$1 FOR UPDATE',[a.id])).rows[0];
+   if(!row||!await matches(b.current,row.password_hash))fail(403,'La contraseña actual no es correcta');
+   await c.query('UPDATE users SET password_hash=$2 WHERE id=$1',[a.id,await hashPassword(b.password)]);
+   await c.query('DELETE FROM sessions WHERE user_id=$1 AND token_hash<>$2',[a.id,digest(header.slice(7))]);
+   await this.audit(c,a.id,'PASSWORD_CHANGE',a.id,'Cambió su contraseña desde la app');return {ok:true}});
+ }
  async logout(header:string){await this.db.query('DELETE FROM sessions WHERE token_hash=$1',[digest(header.slice(7))]);return {ok:true}}
  async transaction<T>(fn:(c:PoolClient)=>Promise<T>):Promise<T>{const c=await this.db.connect();try{await c.query('BEGIN');const result=await fn(c);await c.query('COMMIT');return result}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}}
  async identity(c:PoolClient|Pool,id:string){return (await c.query("SELECT id FROM applications WHERE user_id=$1 AND kind='IDENTITY' AND status='APPROVED' AND expires_at>now()",[id])).rowCount!>0}
