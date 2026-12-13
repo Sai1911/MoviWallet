@@ -145,7 +145,7 @@ private fun BottomNav(state: PassengerState) {
 @Composable
 private fun RowScope.PayButton(selected: Boolean, onClick: () -> Unit) {
     Column(
-        Modifier.weight(1f).fillMaxHeight()
+        Modifier.weight(1f).height(80.dp)
             .selectable(selected = selected, onClick = onClick, role = Role.Tab)
             .semantics { contentDescription = "Pagar pasaje" },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
