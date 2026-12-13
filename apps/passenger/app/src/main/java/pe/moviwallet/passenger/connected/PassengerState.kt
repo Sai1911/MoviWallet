@@ -10,9 +10,9 @@ import pe.moviwallet.passenger.ui.components.MoviMood
 /** Tono del aviso que se muestra arriba de cada pantalla. Siempre va con ícono y texto, no solo color. */
 enum class Tone { INFO, SUCCESS, ERROR }
 
-/** Secciones de la barra inferior. */
+/** Secciones de la barra inferior, en su orden. Pagar va al centro y destacado. */
 enum class PassengerTab(val label: String) {
-    HOME("Inicio"), TRAVEL("Viajar"), HISTORY("Historial"), ACCOUNT("Mi cuenta")
+    HOME("Inicio"), HISTORY("Historial"), TRAVEL("Pagar"), TOPUP("Recargar"), ACCOUNT("Mi cuenta")
 }
 
 /** Pantallas que se abren encima de una pestaña, con flecha para volver. */
@@ -49,6 +49,8 @@ class PassengerState {
     var dialog by mutableStateOf(Dialogs.NONE)
     var destination by mutableStateOf("")
     var amountText by mutableStateOf("")
+    /** Monto elegido en Recargar, en céntimos. */
+    var topupAmount by mutableStateOf(1000)
     var filter by mutableStateOf("Todos")
     var confirmSend by mutableStateOf(false)
     var receipt by mutableStateOf<JSONObject?>(null)

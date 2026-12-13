@@ -212,7 +212,7 @@ private fun CardDialog(state: PassengerState, actions: PassengerActions) {
         title = { Text("Vincular tarjeta") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Débito o crédito. Solo la usamos si no pagas tu pasaje de emergencia en 3 días.", style = MaterialTheme.typography.bodyLarge)
+                Text("Débito o crédito. La usamos solo cuando tú recargas y, si usas el pasaje de emergencia, para cobrarlo si no recargas en 3 días.", style = MaterialTheme.typography.bodyLarge)
                 OutlinedTextField(holder, { holder = it.take(60) }, label = { Text("Nombre en la tarjeta") }, singleLine = true, shape = RoundedCornerShape(16.dp))
                 OutlinedTextField(digits.chunked(4).joinToString(" "), { number = it.filter(Char::isDigit).take(19) }, label = { Text("Número de tarjeta") },
                     leadingIcon = { Icon(Icons.Filled.CreditCard, contentDescription = null) }, singleLine = true, shape = RoundedCornerShape(16.dp),

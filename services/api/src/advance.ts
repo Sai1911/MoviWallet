@@ -5,7 +5,7 @@ import {HttpException} from '@nestjs/common';
 
 /**
  * Pasaje de emergencia: si el saldo no alcanza, la API adelanta el pasaje hasta un límite.
- * Requiere identidad aprobada y una tarjeta vinculada. La deuda se paga primero con la
+ * Requiere identidad aprobada, celular vinculado y una tarjeta. La deuda se paga primero con la
  * siguiente recarga; si no se paga en 72 horas, se cobra a la tarjeta. Sin intereses.
  */
 export const ADVANCE_LIMIT=1000;
@@ -47,9 +47,9 @@ const cardInput=z.object({
  holder:z.string().trim().min(2).max(60),
 }).strict();
 
-export async function linkCard(db:Pool,userId:string,raw:unknown,identity:(c:Pool,id:string)=>Promise<boolean>){
+/** Vincula la tarjeta (sirve para recargar y para el pasaje de emergencia). */
+export async function linkCard(db:Pool,userId:string,raw:unknown){
  const b=cardInput.parse(raw);
- if(!await identity(db,userId))fail(409,'Primero confirma tu identidad');
  if(!luhn(b.number))fail(400,'El número de tarjeta no es válido');
  const year=b.expYear<100?2000+b.expYear:b.expYear;
  if(new Date(Date.UTC(year,b.expMonth,1)).getTime()<=Date.now())fail(400,'La tarjeta está vencida');

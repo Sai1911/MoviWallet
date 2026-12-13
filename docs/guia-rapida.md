@@ -70,9 +70,12 @@ Para crear una cuenta nueva desde la app, usa uno de estos DNI con el mismo nomb
 
 **Qué mostrar**
 
-- **Inicio:** saldo con color, símbolo y barras; recarga rápida; últimos movimientos; **Enviar saldo** (por ejemplo, a `luis@moviwallet.test`).
-- **Mi cuenta** con Luis: elige **Documento de identidad**, escribe `47851236` y un detalle de 10 letras o más, y envía. Se aprueba al instante. Luego elige **Estudiante de instituto** y se aprueba también.
-- **Viajar:** guía de 3 pasos, tarifas y descuento por transbordo.
+La barra de abajo tiene **Inicio**, **Historial**, el botón grande **Pagar** al centro, **Recargar** y **Mi cuenta**.
+
+- **Inicio:** saldo con color, símbolo y barras; accesos a **Recargar** y **Enviar saldo** (por ejemplo, a `luis@moviwallet.test`); últimos movimientos.
+- **Recargar:** vincula una tarjeta de prueba (ver abajo), elige S/ 5, 10, 20, 50 u otro monto entre S/ 1 y S/ 500, revisa el resumen y toca **Recargar S/ …**. Con la tarjeta `4000 0000 0000 0002` el cobro se rechaza y el saldo no cambia.
+- **Mi cuenta** con Luis: toca **Confirmar mi identidad**, escribe `47851236` y toca **Confirmar identidad**. Se aprueba al instante. Luego entra a **Medio pasaje o pase libre**, elige **Estudiante de instituto**, escribe el código `SEN-88412` y envía: se aprueba también.
+- **Pagar:** guía de 3 pasos, tarifas y descuento por transbordo.
 - **Mi cuenta → Letra más grande:** agranda todos los textos.
 
 ## Paso 4. Pagar con NFC y biometría (dos celulares)
@@ -81,7 +84,7 @@ El emulador no tiene NFC, así que el cobro real necesita dos celulares Android 
 
 1. **Celular del pasajero:** debe tener una huella o rostro registrado en Ajustes y NFC activado.
 2. **Celular del lector:** en Android Studio elige el módulo **reader** y pulsa **Run ▶**. Toca **Conexión**, escribe la dirección del servidor y entra con `lector.a@moviwallet.test` / `MoviLectorA-2026`.
-3. En el pasajero (Rosa): **Viajar → Vincular este dispositivo**.
+3. En el pasajero (Rosa): **Pagar → Vincular este dispositivo**.
 4. En el lector: **Cobrar pasaje**.
 5. En el pasajero: **Pagar mi pasaje** → confirma con tu huella → acerca la parte trasera de ambos celulares.
 6. El lector muestra **Viaje aprobado** en verde, con el cobro y el saldo. En el pasajero el saldo se actualiza solo.
@@ -89,7 +92,7 @@ El emulador no tiene NFC, así que el cobro real necesita dos celulares Android 
 
 ## Pasaje de emergencia
 
-Si al pasajero no le alcanza el saldo, la API le adelanta el pasaje hasta **S/ 10**, sin intereses. Requisitos: identidad aprobada y una tarjeta vinculada en **Mi cuenta → Pasaje de emergencia**.
+Si al pasajero no le alcanza el saldo, la API le adelanta el pasaje hasta **S/ 10**, sin intereses. Requisitos: identidad aprobada, celular vinculado y una tarjeta (la misma que usa para recargar). Se ve en **Mi cuenta → Pasaje de emergencia**.
 
 - La siguiente recarga paga primero lo adelantado.
 - Si no recarga en **72 horas**, se cobra a la tarjeta. Si la tarjeta rechaza el cobro, el adelanto se pausa hasta que pague.

@@ -42,39 +42,15 @@ fun HomeScreen(state: PassengerState, actions: PassengerActions) {
 
     EmergencyHomeCard(state, actions)
 
-    // Accesos directos grandes.
+    // Accesos directos: lo que no está ya en el botón central «Pagar».
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        QuickAction(Icons.Filled.Contactless, "Pagar pasaje", Movi.Blue, Modifier.weight(1f), enabled = wallet != null) { state.tab = PassengerTab.TRAVEL }
+        QuickAction(Icons.Filled.AddCard, "Recargar", Movi.SuccessInk, Modifier.weight(1f), enabled = wallet != null) { state.tab = PassengerTab.TOPUP }
         QuickAction(Icons.AutoMirrored.Filled.Send, "Enviar saldo", Color(0xFF6B3FD6), Modifier.weight(1f), enabled = !state.busy && state.pending == null && wallet != null) {
             state.message = ""; state.dialog = Dialogs.SEND
         }
     }
 
     state.pending?.let { PendingCard(it, state, actions) }
-
-    // Recarga rápida.
-    Panel {
-        SectionTitle("Recargar saldo")
-        Text("Elige un monto. Se suma a tu saldo al instante.", style = MaterialTheme.typography.bodyLarge, color = Movi.InkMuted)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(500, 1000, 2000).forEach { amount ->
-                OutlinedButton(
-                    onClick = { actions.topup(amount) },
-                    enabled = !state.busy && state.pending == null && wallet != null,
-                    modifier = Modifier.weight(1f).heightIn(min = 72.dp),
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.5.dp, Movi.Blue.copy(alpha = 0.45f)),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Movi.InfoBg, contentColor = Movi.BlueDark),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Filled.AddCard, contentDescription = null, modifier = Modifier.size(22.dp))
-                        Text(Texts.money(amount), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                    }
-                }
-            }
-        }
-    }
 
     // Últimos movimientos.
     val entries = wallet?.optJSONArray("entries")
@@ -107,7 +83,7 @@ private fun QuickAction(icon: ImageVector, label: String, tint: Color, modifier:
 }
 
 @Composable
-private fun PendingCard(pending: JSONObject, state: PassengerState, actions: PassengerActions) {
+fun PendingCard(pending: JSONObject, state: PassengerState, actions: PassengerActions) {
     val isTransfer = pending.has("email")
     Panel(color = Movi.WarnBg) {
         Row(verticalAlignment = Alignment.CenterVertically) {

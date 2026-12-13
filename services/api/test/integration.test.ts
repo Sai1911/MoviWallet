@@ -198,3 +198,17 @@ test('Pasaje de emergencia: cobro a la tarjeta a las 72 horas y tarjeta rechazad
  assert.equal((await topup(bad.token,500)).body.repaid,200);
  assert.equal((await request('/wallet',bad.token)).body.advance.blocked,false);
 });
+
+test('Recarga con tarjeta vinculada: monto libre, rechazo sin tocar el saldo',async()=>{
+ const u=await readyDirect();
+ assert.equal((await request('/topups',u.token,{amount:750,source:'CARD'},randomUUID())).code,409);
+ assert.equal((await request('/cards',u.token,card('4000000000000002'))).code,201);
+ const declined=await request('/topups',u.token,{amount:750,source:'CARD'},randomUUID());
+ assert.equal(declined.body.status,'REJECTED');assert.equal(declined.body.reason,'CARD_DECLINED');
+ assert.equal((await request('/wallet',u.token)).body.wallet.balance,0);
+ assert.equal((await request('/cards',u.token,card('5555555555554444'))).code,201);
+ const ok=await request('/topups',u.token,{amount:750,source:'CARD'},randomUUID());
+ assert.equal(ok.body.status,'APPROVED');assert.equal(ok.body.entry.peer,'TARJETA Mastercard •••• 4444');
+ assert.equal((await request('/wallet',u.token)).body.wallet.balance,750);
+ assert.equal((await request('/topups',u.token,{amount:50},randomUUID())).code,400);
+});

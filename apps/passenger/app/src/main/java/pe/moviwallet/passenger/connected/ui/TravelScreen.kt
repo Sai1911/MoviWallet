@@ -79,8 +79,8 @@ private fun PassCard(state: PassengerState, actions: PassengerActions) {
                 !state.identityApproved -> {
                     PassIcon(Icons.Filled.Lock, pulse = false)
                     Headline("Activa tu pase en 3 pasos")
-                    Steps(listOf("Confirma tu identidad en Mi cuenta" to false, "Vincula este celular" to false, "Confirma con tu huella y acerca el celular" to false))
-                    BigButton("Ir a Mi cuenta", onClick = { state.tab = PassengerTab.ACCOUNT }, container = Color.White, content = Movi.BlueDark)
+                    Steps(listOf("Confirma tu identidad con tu DNI" to false, "Vincula este celular" to false, "Confirma con tu huella y acerca el celular" to false))
+                    BigButton("Confirmar mi identidad", onClick = { state.page = pe.moviwallet.passenger.connected.Page.IDENTITY }, container = Color.White, content = Movi.BlueDark)
                 }
                 state.credential.isBlank() -> {
                     PassIcon(Icons.Filled.PhonelinkRing, pulse = false)

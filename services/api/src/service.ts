@@ -95,11 +95,15 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
  async challenge(a:Actor){if(!a.operator_id)fail(403,'Lector sin operador');const id=randomUUID(),expires=Date.now()+30000;const payload=`MW1|${id}|${randomBytes(16).toString('hex')}|${a.operator_id}|${expires}`;await this.db.query('INSERT INTO challenges(id,reader_id,operator_id,payload,expires_at) VALUES($1,$2,$3,$4,$5)',[id,a.id,a.operator_id,payload,new Date(expires)]);return {id,payload,expiresAt:expires,operator:a.operator_id}}
  async previous(c:PoolClient,id:string,key:string,fingerprint:string){const row=(await c.query('SELECT * FROM operations WHERE user_id=$1 AND key=$2',[id,key])).rows[0];if(row&&row.fingerprint!==fingerprint)fail(409,'La clave de idempotencia ya corresponde a otra operación');return row?.result}
  async saveOperation(c:PoolClient,id:string,key:string,fingerprint:string,result:unknown){await c.query('INSERT INTO operations(user_id,key,fingerprint,result) VALUES($1,$2,$3,$4)',[id,key,fingerprint,JSON.stringify(result)]);return result}
- async topup(a:Actor,key:string,raw:unknown){requestKey.parse(key);const b=z.object({amount:z.union([z.literal(500),z.literal(1000),z.literal(2000)]),scenario:z.enum(['SUCCESS','REJECTED','TIMEOUT']).default('SUCCESS')}).strict().parse(raw);const fp=digest('topup:'+JSON.stringify(b));let fresh=false;
+ async topup(a:Actor,key:string,raw:unknown){requestKey.parse(key);const b=z.object({amount:z.number().int().min(100).max(50000),source:z.enum(['CARD']).optional(),scenario:z.enum(['SUCCESS','REJECTED','TIMEOUT']).default('SUCCESS')}).strict().parse(raw);const fp=digest('topup:'+JSON.stringify(b));let fresh=false;
   const result=await this.transaction(async c=>{const w=(await c.query('SELECT * FROM wallets WHERE user_id=$1 FOR UPDATE',[a.id])).rows[0];if(!w)fail(404,'Billetera no encontrada');const previous=await this.previous(c,a.id,key,fp);if(previous)return previous;fresh=true;
    if(b.scenario==='REJECTED')return this.saveOperation(c,a.id,key,fp,{status:'REJECTED'});
+   // Recarga con la tarjeta vinculada: la pasarela aprueba o rechaza antes de tocar el saldo.
+   let peer:string|null=null;
+   if(b.source==='CARD'){const card=(await c.query('SELECT * FROM cards WHERE user_id=$1',[a.id])).rows[0];if(!card)fail(409,'Vincula una tarjeta para recargar');
+    if(card.outcome==='DECLINE')return this.saveOperation(c,a.id,key,fp,{status:'REJECTED',reason:'CARD_DECLINED'});peer='TARJETA '+card.brand+' •••• '+card.last4}
    const balance=w.balance+b.amount;if(balance>1000000)fail(409,'Tu saldo no puede pasar de S/ 10,000');await c.query('UPDATE wallets SET balance=$2 WHERE user_id=$1',[a.id,balance]);
-   const profile=await this.profile(c,a.id);const entry=(await c.query("INSERT INTO entries(id,user_id,type,amount,balance_after,profile) VALUES($1,$2,'TOPUP',$3,$4,$5) RETURNING *",[randomUUID(),a.id,b.amount,balance,profile])).rows[0];
+   const profile=await this.profile(c,a.id);const entry=(await c.query("INSERT INTO entries(id,user_id,type,amount,balance_after,profile,peer) VALUES($1,$2,'TOPUP',$3,$4,$5,$6) RETURNING *",[randomUUID(),a.id,b.amount,balance,profile,peer])).rows[0];
    const repaid=await repayFromTopup(c,w,balance,profile);return this.saveOperation(c,a.id,key,fp,{status:'APPROVED',entry,repaid:repaid.paid,balance:repaid.balance});});
   if(b.scenario==='TIMEOUT'&&fresh)fail(504,'Respuesta simulada perdida. Reintenta con la misma clave para consultar el resultado.');return result;
  }

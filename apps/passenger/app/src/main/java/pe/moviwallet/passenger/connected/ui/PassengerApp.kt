@@ -8,11 +8,17 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.AddCard
 import androidx.compose.material.icons.filled.Contactless
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
@@ -95,6 +101,7 @@ private fun SignedIn(state: PassengerState, actions: PassengerActions) {
                             PassengerTab.HOME -> HomeScreen(state, actions)
                             PassengerTab.TRAVEL -> TravelScreen(state, actions)
                             PassengerTab.HISTORY -> HistoryScreen(state)
+                            PassengerTab.TOPUP -> TopupScreen(state, actions)
                             PassengerTab.ACCOUNT -> AccountScreen(state, actions)
                         }
                     }
@@ -106,27 +113,50 @@ private fun SignedIn(state: PassengerState, actions: PassengerActions) {
     }
 }
 
+/** Barra inferior: cuatro destinos y, al centro, el botón grande para pagar el pasaje. */
 @Composable
 private fun BottomNav(state: PassengerState) {
-    NavigationBar(containerColor = androidx.compose.ui.graphics.Color.White) {
+    NavigationBar(containerColor = Color.White) {
         PassengerTab.entries.forEach { tab ->
+            if (tab == PassengerTab.TRAVEL) {
+                PayButton(selected = state.tab == tab) { state.tab = tab }
+                return@forEach
+            }
             val icon = when (tab) {
                 PassengerTab.HOME -> Icons.Filled.Home
-                PassengerTab.TRAVEL -> Icons.Filled.Contactless
                 PassengerTab.HISTORY -> Icons.AutoMirrored.Filled.ReceiptLong
-                PassengerTab.ACCOUNT -> Icons.Filled.Person
+                PassengerTab.TOPUP -> Icons.Filled.AddCard
+                else -> Icons.Filled.Person
             }
             NavigationBarItem(
                 selected = state.tab == tab,
                 onClick = { state.tab = tab },
                 icon = { Icon(icon, contentDescription = null) },
-                label = { Text(tab.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                label = { Text(tab.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = Movi.BlueDark, selectedTextColor = Movi.BlueDark,
                     indicatorColor = Movi.InfoBg, unselectedIconColor = Movi.InkMuted, unselectedTextColor = Movi.InkMuted
                 )
             )
         }
+    }
+}
+
+@Composable
+private fun RowScope.PayButton(selected: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.weight(1f).fillMaxHeight()
+            .selectable(selected = selected, onClick = onClick, role = Role.Tab)
+            .semantics { contentDescription = "Pagar pasaje" },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+    ) {
+        Surface(
+            shape = CircleShape, color = if (selected) Movi.BlueDark else Movi.Blue, shadowElevation = 6.dp,
+            modifier = Modifier.size(60.dp).offset(y = (-6).dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Contactless, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp)) }
+        }
+        Text("Pagar", style = MaterialTheme.typography.labelMedium, color = if (selected) Movi.BlueDark else Movi.Ink, maxLines = 1, modifier = Modifier.offset(y = (-4).dp))
     }
 }
 

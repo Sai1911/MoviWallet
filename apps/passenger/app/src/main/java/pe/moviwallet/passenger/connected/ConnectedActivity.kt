@@ -176,7 +176,10 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
     }
 
     override fun topup(amount: Int) = task {
-        if (state.pending == null) { state.pending = JSONObject().put("amount", amount).put("scenario", scenario); pendingKey = UUID.randomUUID().toString(); save() }
+        if (state.pending == null) {
+            if (state.card == null) { state.say("Vincula una tarjeta para recargar.", Tone.ERROR, MoviMood.WORRIED); return@task }
+            state.pending = JSONObject().put("amount", amount).put("source", "CARD").put("scenario", scenario); pendingKey = UUID.randomUUID().toString(); save()
+        }
         val result = try {
             api("/topups", state.pending, pendingKey)
         } catch (e: ApiError) {
@@ -189,6 +192,7 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         if (result.optString("status") == "APPROVED" && repaid > 0)
             state.say("Recarga aprobada. Usamos S/ %.2f para pagar tu pasaje de emergencia.".format(java.util.Locale.US, repaid / 100.0), Tone.SUCCESS, MoviMood.HAPPY)
         else if (result.optString("status") == "APPROVED") state.say("Recarga aprobada", Tone.SUCCESS, MoviMood.HAPPY)
+        else if (result.optString("reason") == "CARD_DECLINED") state.say("Tu tarjeta rechazó el cobro. No se recargó saldo ni se te cobró nada. Prueba con otra tarjeta.", Tone.ERROR, MoviMood.WORRIED)
         else state.say("Recarga rechazada. No se cobró nada.", Tone.ERROR, MoviMood.WORRIED)
     }
 
@@ -292,7 +296,8 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         val r = api("/cards", JSONObject().put("number", number).put("expMonth", month).put("expYear", year).put("cvv", cvv).put("holder", holder))
         state.dialog = Dialogs.NONE
         state.wallet = api("/wallet")
-        state.say("Tarjeta ${r.optString("brand")} •••• ${r.optString("last4")} vinculada. Tu pasaje de emergencia está activo.", Tone.SUCCESS, MoviMood.HAPPY)
+        state.say("Tarjeta ${r.optString("brand")} •••• ${r.optString("last4")} vinculada. Ya puedes recargar" +
+            (if (state.identityApproved) " y usar tu pasaje de emergencia." else "."), Tone.SUCCESS, MoviMood.HAPPY)
     }
 
     override fun removeCard() = task {
