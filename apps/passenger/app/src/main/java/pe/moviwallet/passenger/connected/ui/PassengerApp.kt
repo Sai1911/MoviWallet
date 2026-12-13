@@ -198,11 +198,14 @@ private fun MessageHost(state: PassengerState, actions: PassengerActions) {
             if (state.message == shown) actions.dismissMessage()
         }
     }
+    // Al ocultarse, el aviso conserva su último texto para no mostrarse vacío durante la animación.
+    var last by remember { mutableStateOf(state.message to state.tone) }
+    if (state.message.isNotBlank()) last = state.message to state.tone
     AnimatedVisibility(
         state.message.isNotBlank(),
         enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()
     ) {
-        StatusBanner(state.message, state.tone, onClose = actions::dismissMessage, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), elevated = true)
+        StatusBanner(last.first, last.second, onClose = actions::dismissMessage, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), elevated = true)
     }
 }
 

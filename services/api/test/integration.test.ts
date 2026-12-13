@@ -240,3 +240,24 @@ test('Viajes sin conexión: firmados en el celular, se cobran una vez y el falta
  await request('/pay/offline',u.token,{tickets:[t3,t4]});
  const w=(await request('/wallet',u.token)).body;assert.equal(w.wallet.balance,0);assert.ok(w.advance.debt>0);
 });
+
+test('Padrones desde el panel: alta, revalidación de pendientes y baja',async()=>{
+ const r=await request('/auth/register','',{name:'Milagros Sofía Paz León',document:'72345618',email:randomUUID()+'@example.test',password:'Laboratorio-Prueba-123'});assert.equal(r.code,201);const t=r.body.token;
+ const ask=async(kind:string,documentRef:string)=>(await request('/applications',t,{kind,documentRef,evidence:'Solicitud desde la prueba del panel'})).body;
+ assert.equal((await ask('IDENTITY','72345618')).status,'PENDING');
+ assert.equal((await request('/admin/registry/identidad',t,{dni:'72345618',nombres:'X',apellido_paterno:'Y',apellido_materno:'Z',nacimiento:'2000-01-01'})).code,403);
+ assert.equal((await request('/admin/registry/identidad',admin,{dni:'123',nombres:'Milagros',apellido_paterno:'Paz',apellido_materno:'León',nacimiento:'2002-05-01'})).code,400);
+ const add=await request('/admin/registry/identidad',admin,{dni:'72345618',nombres:'Milagros Sofía',apellido_paterno:'Paz',apellido_materno:'León',nacimiento:'2002-05-01'});
+ assert.equal(add.code,201,JSON.stringify(add.body));assert.equal(add.body.revalidated,1);
+ assert.equal((await request('/wallet',t)).body.identityApproved,true);
+ const vence=new Date(Date.now()+200*86400000).toISOString().slice(0,10);
+ assert.equal((await ask('UNIVERSITARIO','2024-0099')).status,'PENDING');
+ const st=await request('/admin/registry/estudiantes',admin,{dni:'72345618',nivel:'UNIVERSITARIO',institucion:'Universidad Nacional Federico Villarreal',codigo:'2024-0099',vence});
+ assert.equal(st.body.revalidated,1);assert.equal((await request('/wallet',t)).body.profile,'UNIVERSITARIO');
+ assert.equal((await request('/admin/registry/conadis',admin,{dni:'72345618',carne:'CON-1',grado:'SEVERA',vence})).code,201);
+ assert.equal((await ask('CONADIS','CON-1')).status,'APPROVED');
+ const reg=(await request('/admin/registry',admin)).body;assert.ok(reg.estudiantes.some((x:any)=>x.dni==='72345618'));
+ assert.equal((await request('/admin/registry/estudiantes/remove',admin,{dni:'72345618'})).code,400);
+ assert.equal((await request('/admin/registry/estudiantes/remove',admin,{dni:'72345618',nivel:'UNIVERSITARIO'})).code,201);
+ assert.equal((await request('/admin/registry/pnp/remove',admin,{dni:'72345618'})).code,404);
+});

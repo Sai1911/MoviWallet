@@ -130,3 +130,12 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
  .grid2{grid-template-columns:1fr}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Padrones */
+.rowhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:28px}
+.rowhead h2{margin:0}
+button.small{min-height:36px;padding:6px 12px;font-size:14px}
+select{display:block;width:100%;font:inherit;padding:12px 14px;border:1.5px solid #9aa5c4;border-radius:12px;margin-top:6px;background:#fff;color:var(--ink)}
+label.check{display:flex;align-items:center;gap:10px}
+label.check input{width:22px;height:22px;margin:0}
+label small{display:block;font-weight:400;color:var(--muted);margin-top:6px}

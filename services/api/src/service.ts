@@ -1,6 +1,6 @@
 import {fareAt,jpeg} from './features';
 import {ADVANCE_SCHEMA,advanceFor,advanceInfo,repayFromTopup,settleOverdue} from './advance';
-import {DEMO,seedPassengers,seedRegistry,verify as checkRegistry} from './registry';
+import {DEMO,REGISTRY_FORMS,TABLE,type RegistryName,seedPassengers,seedRegistry,verify as checkRegistry} from './registry';
 import { Injectable, HttpException, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual, createPublicKey, verify } from 'node:crypto';
@@ -73,6 +73,40 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
    if(v.status!=='PENDING')await this.audit(c,a.id,'AUTO_'+v.status,id,v.reason??'');
   });}catch(e:any){if(e.code==='23505')fail(409,'Ya existe una solicitud pendiente de este tipo');throw e}
   return {id,status:v.status,provider:v.provider,reason:v.status==='PENDING'?null:v.reason};
+ }
+ /** Alta o actualización de una persona en un padrón. Las solicitudes pendientes de ese DNI se vuelven a consultar al instante. */
+ async registryAdd(a:Actor,name:string,raw:unknown){
+  const kind=z.enum(['identidad','estudiantes','pnp','conadis']).parse(name) as RegistryName;const form=REGISTRY_FORMS[kind];const b:any=form.schema.parse(raw);
+  return this.transaction(async c=>{
+   await c.query(form.sql,form.values(b));
+   await this.audit(c,a.id,'REGISTRY_ADD',b.dni,'Padrón '+kind+(b.nivel?' ('+b.nivel.toLowerCase()+')':''));
+   return {ok:true,revalidated:await this.revalidate(c,a,b.dni,[...form.kinds])};
+  });
+ }
+ async registryRemove(a:Actor,name:string,raw:unknown){
+  const kind=z.enum(['identidad','estudiantes','pnp','conadis']).parse(name) as RegistryName;
+  const b=z.object({dni:z.string().regex(/^\d{8}$/),nivel:z.enum(['UNIVERSITARIO','INSTITUTO','ESCOLAR']).optional()}).strict().parse(raw);
+  if(kind==='estudiantes'&&!b.nivel)fail(400,'Indica el nivel');
+  return this.transaction(async c=>{
+   const r=kind==='estudiantes'?await c.query('DELETE FROM padron_estudiantes WHERE dni=$1 AND nivel=$2',[b.dni,b.nivel]):await c.query('DELETE FROM '+TABLE[kind]+' WHERE dni=$1',[b.dni]);
+   if(!r.rowCount)fail(404,'Esa persona no está en el padrón');
+   await this.audit(c,a.id,'REGISTRY_REMOVE',b.dni,'Padrón '+kind+(b.nivel?' ('+b.nivel.toLowerCase()+')':''));
+   return {ok:true};
+  });
+ }
+ /** Vuelve a consultar los padrones para las solicitudes pendientes de un DNI y las decide si ya hay datos. */
+ private async revalidate(c:PoolClient,a:Actor,dni:string,kinds:string[]){
+  const rows=(await c.query("SELECT ap.*,u.document,u.name FROM applications ap JOIN users u ON u.id=ap.user_id WHERE u.document=$1 AND ap.status='PENDING' AND ap.kind=ANY($2) ORDER BY ap.kind='IDENTITY' DESC,ap.created_at FOR UPDATE OF ap",[dni,kinds])).rows;
+  let n=0;
+  for(const row of rows){
+   if(row.kind!=='IDENTITY'&&!await this.identity(c,row.user_id))continue;
+   const v=await checkRegistry(c,{document:row.document,name:row.name},row.kind,row.document_ref);
+   if(v.status!=='APPROVED')continue; // un rechazo lo decide el equipo, no el alta
+   await c.query("UPDATE applications SET status='REVOKED' WHERE user_id=$1 AND kind=$2 AND status='APPROVED'",[row.user_id,row.kind]);
+   await c.query('UPDATE applications SET status=$2,provider=$3,reason=$4,expires_at=$5,reviewed_at=now() WHERE id=$1',[row.id,v.status,v.provider,v.reason,v.expiresAt]);
+   await this.audit(c,a.id,'AUTO_'+v.status,row.id,v.reason??'');n++;
+  }
+  return n;
  }
  async review(a:Actor,id:string,raw:unknown){uuid.parse(id);const b=z.object({status:z.enum(['APPROVED','REJECTED','REVOKED']),reason:z.string().trim().min(5).max(500),expiresAt:z.string().datetime().optional()}).strict().parse(raw);
   if(b.status==='APPROVED'&&(!b.expiresAt||Date.parse(b.expiresAt)<=Date.now()||Date.parse(b.expiresAt)>Date.now()+366*86400000))fail(400,'Vigencia futura de hasta un año requerida');

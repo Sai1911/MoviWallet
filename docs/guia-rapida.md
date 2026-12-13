@@ -47,7 +47,7 @@ Para crear una cuenta nueva desde la app, usa uno de estos DNI con el mismo nomb
    - **Tarifas:** precio de cada empresa y horario del medio pasaje.
    - **Movimientos:** recargas, viajes y envíos.
    - **Credenciales:** celulares vinculados. Desde aquí se pueden revocar.
-   - **Padrones:** las personas que la API reconoce (identidad, matrícula, policía y CONADIS).
+   - **Padrones:** las personas que la API reconoce (identidad, matrícula, policía y CONADIS). Con **+ Agregar persona** sumas a alguien a cada padrón y con **Quitar** lo sacas. Para que un beneficio se apruebe solo, la persona debe estar en **Identidad** (mismo DNI y nombre con el que se registra) y en el padrón del beneficio. Si ya tenía una solicitud pendiente, se aprueba al guardar.
    - **Auditoría:** quién hizo cada cambio, incluidas las aprobaciones automáticas.
 
 ## Paso 3. Abrir la app del pasajero

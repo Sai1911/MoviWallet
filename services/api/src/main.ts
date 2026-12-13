@@ -46,6 +46,8 @@ class ApiController {
  @Post('pay') async pay(@Headers('authorization') h:string,@Headers('idempotency-key') k:string,@Body() b:unknown){return this.s.pay(await this.s.actor(h,['USER']),k,b)}
  @Post('taps') async tap(@Headers('authorization') h:string,@Headers('idempotency-key') k:string,@Body() b:unknown){return this.s.tap(await this.s.actor(h,['READER']),k,b)}
  @Get('admin/registry') async registry(@Headers('authorization') h:string){await this.s.actor(h,['ADMIN']);const q=async(t:string)=>(await this.s.db.query('SELECT * FROM '+t+' ORDER BY dni')).rows;return {identidad:await q('padron_identidad'),estudiantes:await q('padron_estudiantes'),pnp:await q('padron_pnp'),conadis:await q('padron_conadis')}}
+ @Post('admin/registry/:kind') async registryAdd(@Headers('authorization') h:string,@Param('kind') k:string,@Body() b:unknown){return this.s.registryAdd(await this.s.actor(h,['ADMIN']),k,b)}
+ @Post('admin/registry/:kind/remove') async registryRemove(@Headers('authorization') h:string,@Param('kind') k:string,@Body() b:unknown){return this.s.registryRemove(await this.s.actor(h,['ADMIN']),k,b)}
  @Post('cards') async card(@Headers('authorization') h:string,@Body() b:unknown){const a=await this.s.actor(h,['USER']);return linkCard(this.s.db,a.id,b)}
  @Post('cards/remove') async removeCard(@Headers('authorization') h:string){const a=await this.s.actor(h,['USER']);return unlinkCard(this.s.db,a.id)}
  @Post('advance/pay') async payAdvance(@Headers('authorization') h:string){const a=await this.s.actor(h,['USER']);const r:any=await this.s.transaction(c=>chargeCard(c,a.id,(c,x,y,t,d)=>this.s.audit(c,x,y,t,d)));if(r.status==='DECLINED')throw new HttpException({message:'Tu tarjeta rechazó el cobro. Vincula otra tarjeta o recarga saldo.'},402);return r}

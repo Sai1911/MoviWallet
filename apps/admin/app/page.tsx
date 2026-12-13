@@ -17,7 +17,7 @@ const STATUS:Record<string,{label:string,tone:string,icon:string}>={
 };
 const SOURCE:Record<string,string>={PADRON_IDENTIDAD:'Padrón de identidad',PADRON_MATRICULA:'Registro de matrícula',PADRON_ESCOLAR:'Registro escolar',PADRON_PNP:'Registro policial',PADRON_CONADIS:'Registro CONADIS',MANUAL:'Revisión del equipo'};
 const ENTRY:Record<string,string>={TOPUP:'Recarga',TRIP:'Viaje',SENT:'Envío',RECEIVED:'Recepción',REPAY:'Pago de pasaje de emergencia'};
-const AUDIT:Record<string,string>={ADVANCE_CARD_CHARGED:'Cobró un pasaje de emergencia a la tarjeta',ADVANCE_CARD_DECLINED:'La tarjeta rechazó el cobro del pasaje de emergencia',AUTO_APPROVED:'Aprobación automática por padrón',AUTO_REJECTED:'Rechazo automático por padrón',REVIEW_APPROVED:'Aprobó una solicitud',REVIEW_REJECTED:'Rechazó una solicitud',REVIEW_REVOKED:'Anuló una aprobación',PRICING:'Cambió las tarifas',BIND_DEVICE:'Vinculó un celular',REVOKE_CREDENTIAL:'Desvinculó un celular',VIEW_EVIDENCE:'Vio fotos de una solicitud',EMAIL_VERIFY:'Verificó su correo',EMAIL_RESET:'Cambió su contraseña'};
+const AUDIT:Record<string,string>={ADVANCE_CARD_CHARGED:'Cobró un pasaje de emergencia a la tarjeta',ADVANCE_CARD_DECLINED:'La tarjeta rechazó el cobro del pasaje de emergencia',AUTO_APPROVED:'Aprobación automática por padrón',AUTO_REJECTED:'Rechazo automático por padrón',REVIEW_APPROVED:'Aprobó una solicitud',REVIEW_REJECTED:'Rechazó una solicitud',REVIEW_REVOKED:'Anuló una aprobación',PRICING:'Cambió las tarifas',BIND_DEVICE:'Vinculó un celular',REVOKE_CREDENTIAL:'Desvinculó un celular',VIEW_EVIDENCE:'Vio fotos de una solicitud',EMAIL_VERIFY:'Verificó su correo',EMAIL_RESET:'Cambió su contraseña',REGISTRY_ADD:'Agregó una persona a un padrón',REGISTRY_REMOVE:'Quitó una persona de un padrón'};
 /** Íconos de línea propios (se ven igual en todos los sistemas, a diferencia de los emojis). */
 const ICONS:Record<string,string>={
  applications:'M4 5h16v14H4zM8 10h4M8 14h8M15 9.5a1.5 1.5 0 1 0 0 .01',
@@ -48,6 +48,17 @@ const TITLES:Record<string,[string,string]>={
  audit:['Registro de decisiones','Quién hizo cada cambio y por qué.'],
 };
 
+type Field={k:string,label:string,type?:'text'|'date'|'select'|'check',options?:[string,string][],hint?:string,pattern?:string};
+const DNI:Field={k:'dni',label:'DNI',pattern:'\\d{8}',hint:'8 dígitos. Debe ser el mismo con el que la persona se registra en la app.'};
+const yearAhead=()=>new Date(Date.now()+365*86400000).toISOString().slice(0,10);
+/** Formularios de alta por padrón. Al guardar, las solicitudes pendientes de ese DNI se validan solas. */
+const REGISTRY:Record<string,{title:string,fields:Field[],initial:()=>Row}>={
+ identidad:{title:'Identidad',fields:[DNI,{k:'nombres',label:'Nombres',hint:'Como figuran en el DNI. La app compara el primer nombre y el primer apellido.'},{k:'apellido_paterno',label:'Apellido paterno'},{k:'apellido_materno',label:'Apellido materno'},{k:'nacimiento',label:'Fecha de nacimiento',type:'date'},{k:'vigente',label:'DNI vigente',type:'check'}],initial:()=>({nacimiento:'2000-01-01',vigente:true})},
+ estudiantes:{title:'Matrícula de estudiantes',fields:[DNI,{k:'nivel',label:'Nivel',type:'select',options:[['UNIVERSITARIO','Universitario'],['INSTITUTO','Estudiante de instituto'],['ESCOLAR','Escolar']]},{k:'institucion',label:'Institución'},{k:'codigo',label:'Código de estudiante'},{k:'vence',label:'Matrícula vigente hasta',type:'date'}],initial:()=>({nivel:'UNIVERSITARIO',vence:yearAhead()})},
+ pnp:{title:'Policía en actividad',fields:[DNI,{k:'carne',label:'Carné policial'},{k:'grado',label:'Grado'},{k:'en_actividad',label:'En actividad',type:'check'}],initial:()=>({en_actividad:true})},
+ conadis:{title:'CONADIS',fields:[DNI,{k:'carne',label:'Carné CONADIS'},{k:'grado',label:'Grado de discapacidad',type:'select',options:[['LEVE','Leve'],['MODERADA','Moderada'],['SEVERA','Severa']]},{k:'vence',label:'Carné vigente hasta',type:'date'}],initial:()=>({grado:'MODERADA',vence:yearAhead()})},
+};
+
 function Badge({status}:{status:string}){
  const s=STATUS[status]??{label:status,tone:'muted',icon:'•'};
  return <span className={'badge '+s.tone}><span aria-hidden="true">{s.icon}</span> {s.label}</span>;
@@ -60,6 +71,7 @@ export default function Page(){
  const [review,setReview]=useState<Row|null>(null),[reason,setReason]=useState('');
  const [expiry,setExpiry]=useState(new Date(Date.now()+90*86400000).toISOString().slice(0,10));
  const [photos,setPhotos]=useState<Row>({}),[filter,setFilter]=useState('ALL'),[registry,setRegistry]=useState<Row|null>(null);
+ const [adding,setAdding]=useState<{kind:string,form:Row}|null>(null);
 
  function signOut(){setToken('');setData(null);setReview(null);setPhotos({})}
  async function api(path:string,body?:unknown,t=token){
@@ -200,23 +212,42 @@ export default function Page(){
 
 
     {tab==='registry'&&registry&&<>
-     <h2>Identidad</h2>
-     <div className="table"><table><thead><tr><th>DNI</th><th>Nombres</th><th>Apellidos</th><th>Nacimiento</th></tr></thead>
-      <tbody>{registry.identidad.map((r:Row)=><tr key={r.dni}><td>{r.dni}</td><td>{r.nombres}</td><td>{r.apellido_paterno} {r.apellido_materno}</td><td>{new Date(r.nacimiento).toLocaleDateString('es-PE',{timeZone:'UTC'})}</td></tr>)}</tbody></table></div>
-     <h2>Matrícula de estudiantes</h2>
-     <div className="table"><table><thead><tr><th>DNI</th><th>Nivel</th><th>Institución</th><th>Código</th><th>Vence</th></tr></thead>
-      <tbody>{registry.estudiantes.map((r:Row)=><tr key={r.dni+r.nivel}><td>{r.dni}</td><td>{KIND[r.nivel]}</td><td>{r.institucion}</td><td>{r.codigo}</td><td>{new Date(r.vence).toLocaleDateString('es-PE',{timeZone:'UTC'})}</td></tr>)}</tbody></table></div>
-     <h2>Policía en actividad</h2>
-     <div className="table"><table><thead><tr><th>DNI</th><th>Carné</th><th>Grado</th><th>Estado</th></tr></thead>
-      <tbody>{registry.pnp.map((r:Row)=><tr key={r.dni}><td>{r.dni}</td><td>{r.carne}</td><td>{r.grado}</td><td>{r.en_actividad?<span className="badge ok">✔ En actividad</span>:<span className="badge bad">✖ En retiro</span>}</td></tr>)}</tbody></table></div>
-     <h2>CONADIS</h2>
-     <div className="table"><table><thead><tr><th>DNI</th><th>Carné</th><th>Grado</th><th>Vence</th></tr></thead>
-      <tbody>{registry.conadis.map((r:Row)=><tr key={r.dni}><td>{r.dni}</td><td>{r.carne}</td><td>{r.grado.charAt(0)+r.grado.slice(1).toLowerCase()}</td><td>{new Date(r.vence).toLocaleDateString('es-PE',{timeZone:'UTC'})}</td></tr>)}</tbody></table></div>
+     <p className="muted">Agrega aquí a las personas de cada padrón. Cuando se registren en la app con ese DNI y envíen su solicitud, se aprobará sola; si ya tenían una pendiente, se aprueba al guardar.</p>
+     {(()=>{const day=(v:string)=>new Date(v).toLocaleDateString('es-PE',{timeZone:'UTC'});
+      const head=(kind:string)=><div className="rowhead"><h2>{REGISTRY[kind].title}</h2><button className="secondary" disabled={busy} onClick={()=>{setMessage('');setAdding({kind,form:REGISTRY[kind].initial()})}}>+ Agregar persona</button></div>;
+      const remove=(kind:string,r:Row)=><td><button className="danger small" disabled={busy} aria-label={'Quitar '+r.dni} onClick={()=>{if(confirm('¿Quitar el DNI '+r.dni+' de este padrón? Las aprobaciones ya dadas no cambian.'))run(async()=>{await api('/admin/registry/'+kind+'/remove',{dni:r.dni,...(kind==='estudiantes'?{nivel:r.nivel}:{})});setRegistry(await api('/admin/registry'));ok('Persona quitada del padrón')})}}>Quitar</button></td>;
+      const act=<th><span className="sr">Acción</span></th>;
+      return <>
+      {head('identidad')}
+      <div className="table"><table><thead><tr><th>DNI</th><th>Nombres</th><th>Apellidos</th><th>Nacimiento</th><th>Estado</th>{act}</tr></thead>
+       <tbody>{registry.identidad.map((r:Row)=><tr key={r.dni}><td>{r.dni}</td><td>{r.nombres}</td><td>{r.apellido_paterno} {r.apellido_materno}</td><td>{day(r.nacimiento)}</td><td>{r.vigente?<span className="badge ok">✔ Vigente</span>:<span className="badge bad">✖ No vigente</span>}</td>{remove('identidad',r)}</tr>)}</tbody></table></div>
+      {head('estudiantes')}
+      <div className="table"><table><thead><tr><th>DNI</th><th>Nivel</th><th>Institución</th><th>Código</th><th>Vence</th>{act}</tr></thead>
+       <tbody>{registry.estudiantes.map((r:Row)=><tr key={r.dni+r.nivel}><td>{r.dni}</td><td>{KIND[r.nivel]}</td><td>{r.institucion}</td><td>{r.codigo}</td><td>{day(r.vence)}</td>{remove('estudiantes',r)}</tr>)}</tbody></table></div>
+      {head('pnp')}
+      <div className="table"><table><thead><tr><th>DNI</th><th>Carné</th><th>Grado</th><th>Estado</th>{act}</tr></thead>
+       <tbody>{registry.pnp.map((r:Row)=><tr key={r.dni}><td>{r.dni}</td><td>{r.carne}</td><td>{r.grado}</td><td>{r.en_actividad?<span className="badge ok">✔ En actividad</span>:<span className="badge bad">✖ En retiro</span>}</td>{remove('pnp',r)}</tr>)}</tbody></table></div>
+      {head('conadis')}
+      <div className="table"><table><thead><tr><th>DNI</th><th>Carné</th><th>Grado</th><th>Vence</th>{act}</tr></thead>
+       <tbody>{registry.conadis.map((r:Row)=><tr key={r.dni}><td>{r.dni}</td><td>{r.carne}</td><td>{r.grado.charAt(0)+r.grado.slice(1).toLowerCase()}</td><td>{day(r.vence)}</td>{remove('conadis',r)}</tr>)}</tbody></table></div>
+      </>})()}
     </>}
     {tab!=='applications'&&Array.isArray(data[tab])&&data[tab].length===0&&<p className="empty">Aún no hay registros.</p>}
    </section>}
    </main>
 
+  {adding&&<div className="modal" role="dialog" aria-modal="true" aria-labelledby="add-title" onKeyDown={e=>{if(e.key==='Escape')setAdding(null)}}><form className="card" onSubmit={e=>{e.preventDefault();run(async()=>{
+    const r=await api('/admin/registry/'+adding.kind,adding.form);setAdding(null);setRegistry(await api('/admin/registry'));await refresh();
+    ok(r.revalidated>0?'Persona guardada. Se aprobaron '+r.revalidated+' solicitud'+(r.revalidated>1?'es':'')+' pendiente'+(r.revalidated>1?'s':'')+'.':'Persona guardada. Cuando se registre y envíe su solicitud, se aprobará sola.');
+   })}}>
+   <h2 id="add-title">Agregar a {REGISTRY[adding.kind].title}</h2>
+   {message&&<p role="alert" className={'notice '+tone}>{message}</p>}
+   {REGISTRY[adding.kind].fields.map(f=>{const set=(v:unknown)=>setAdding(a=>a&&{...a,form:{...a.form,[f.k]:v}});const v=adding.form[f.k];
+    if(f.type==='check')return <label key={f.k} className="check"><input type="checkbox" checked={!!v} onChange={e=>set(e.target.checked)}/> {f.label}</label>;
+    if(f.type==='select')return <label key={f.k}>{f.label}<select value={v??''} onChange={e=>set(e.target.value)}>{f.options!.map(([val,l])=><option key={val} value={val}>{l}</option>)}</select></label>;
+    return <label key={f.k}>{f.label}<input type={f.type==='date'?'date':'text'} required value={v??''} pattern={f.pattern} inputMode={f.k==='dni'?'numeric':undefined} maxLength={f.k==='dni'?8:120} autoFocus={f.k==='dni'} onChange={e=>set(f.k==='dni'?e.target.value.replace(/\D/g,''):e.target.value)}/>{f.hint&&<small>{f.hint}</small>}</label>})}
+   <div className="actions"><button className="primary" disabled={busy}>{busy?'Guardando…':'Guardar'}</button><button type="button" className="ghost" onClick={()=>setAdding(null)}>Cancelar</button></div>
+  </form></div>}
   {review&&<div className="modal" role="dialog" aria-modal="true" aria-labelledby="review-title" onKeyDown={e=>{if(e.key==='Escape')setReview(null)}}><form className="card" onSubmit={e=>e.preventDefault()}>
    <h2 id="review-title">{review.status==='PENDING'?'Revisar':'Gestionar'}: {KIND[review.kind]??review.kind}</h2>
    <dl className="facts">

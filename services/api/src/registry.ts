@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {z} from 'zod';
 import type {Pool,PoolClient} from 'pg';
 
 /**
@@ -114,3 +115,24 @@ export async function seedPassengers(db:Pool,hash:(p:string)=>Promise<string>){
   }
  }
 }
+
+const dni=z.string().regex(/^\d{8}$/,'El DNI tiene 8 dígitos');
+const text=z.string().trim().min(2).max(120);
+const day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(s=>!Number.isNaN(Date.parse(s)),'Fecha inválida');
+/** Altas desde el panel: un esquema y un upsert por padrón. */
+export const REGISTRY_FORMS={
+ identidad:{schema:z.object({dni,nombres:text,apellido_paterno:text,apellido_materno:text,nacimiento:day,vigente:z.boolean().default(true)}).strict(),
+  sql:'INSERT INTO padron_identidad(dni,nombres,apellido_paterno,apellido_materno,nacimiento,vigente) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(dni) DO UPDATE SET nombres=$2,apellido_paterno=$3,apellido_materno=$4,nacimiento=$5,vigente=$6',
+  values:(b:any)=>[b.dni,b.nombres,b.apellido_paterno,b.apellido_materno,b.nacimiento,b.vigente],kinds:['IDENTITY','UNIVERSITARIO','INSTITUTO','ESCOLAR','PNP','CONADIS']},
+ estudiantes:{schema:z.object({dni,nivel:z.enum(['UNIVERSITARIO','INSTITUTO','ESCOLAR']),institucion:text,codigo:z.string().trim().min(2).max(40),vence:day}).strict(),
+  sql:'INSERT INTO padron_estudiantes(dni,nivel,institucion,codigo,vence) VALUES($1,$2,$3,$4,$5) ON CONFLICT(dni,nivel) DO UPDATE SET institucion=$3,codigo=$4,vence=$5',
+  values:(b:any)=>[b.dni,b.nivel,b.institucion,b.codigo,b.vence],kinds:['UNIVERSITARIO','INSTITUTO','ESCOLAR']},
+ pnp:{schema:z.object({dni,carne:z.string().trim().min(2).max(40),grado:text,en_actividad:z.boolean().default(true)}).strict(),
+  sql:'INSERT INTO padron_pnp(dni,carne,grado,en_actividad) VALUES($1,$2,$3,$4) ON CONFLICT(dni) DO UPDATE SET carne=$2,grado=$3,en_actividad=$4',
+  values:(b:any)=>[b.dni,b.carne,b.grado,b.en_actividad],kinds:['PNP']},
+ conadis:{schema:z.object({dni,carne:z.string().trim().min(2).max(40),grado:z.enum(['LEVE','MODERADA','SEVERA']),vence:day}).strict(),
+  sql:'INSERT INTO padron_conadis(dni,carne,grado,vence) VALUES($1,$2,$3,$4) ON CONFLICT(dni) DO UPDATE SET carne=$2,grado=$3,vence=$4',
+  values:(b:any)=>[b.dni,b.carne,b.grado,b.vence],kinds:['CONADIS']},
+} as const;
+export type RegistryName=keyof typeof REGISTRY_FORMS;
+export const TABLE:Record<RegistryName,string>={identidad:'padron_identidad',estudiantes:'padron_estudiantes',pnp:'padron_pnp',conadis:'padron_conadis'};
