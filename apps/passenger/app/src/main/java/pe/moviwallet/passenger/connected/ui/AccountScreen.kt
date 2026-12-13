@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HourglassTop
@@ -98,6 +99,7 @@ fun AccountScreen(state: PassengerState, actions: PassengerActions) {
                 )
             )
         }
+        MenuRow(Icons.Filled.Key, "Cambiar contraseña", "Necesitas tu contraseña actual", onClick = { state.message = ""; state.dialog = Dialogs.PASSWORD }) { Chevron() }
         MenuRow(Icons.AutoMirrored.Filled.HelpOutline, "Ayuda", "Cómo funciona MoviWallet", onClick = { state.dialog = Dialogs.HELP }) { Chevron() }
         MenuRow(Icons.AutoMirrored.Filled.Logout, "Salir", "Cerrar sesión en este celular", Movi.ErrorInk, onClick = { state.dialog = Dialogs.LOGOUT })
     }

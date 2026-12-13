@@ -36,6 +36,7 @@ class ApiController {
  @Get('health') health(){return {ok:true,version:'0.5.0'}}
  @Post('auth/register') register(@Body() b:unknown){return this.s.register(b)}
  @Post('auth/login') login(@Body() b:unknown){return this.s.login(b)}
+ @Post('auth/password') async password(@Headers('authorization') h:string,@Body() b:unknown){return this.s.changePassword(await this.s.actor(h,['USER']),h,b)}
  @Post('auth/logout') async logout(@Headers('authorization') h:string){await this.s.actor(h);return this.s.logout(h)}
  @Get('wallet') async wallet(@Headers('authorization') h:string){return this.s.wallet(await this.s.actor(h,['USER']))}
  @Post('applications') async apply(@Headers('authorization') h:string,@Body() b:unknown){return this.s.apply(await this.s.actor(h,['USER']),b)}

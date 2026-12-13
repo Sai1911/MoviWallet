@@ -436,6 +436,12 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         state.say(if (purpose == Dialogs.VERIFY) "Correo verificado" else "Contraseña actualizada. Ingresa con tu nueva contraseña.", Tone.SUCCESS, MoviMood.HAPPY)
     }
 
+    override fun changePassword(current: String, password: String) = task {
+        api("/auth/password", JSONObject().put("current", current).put("password", password))
+        state.dialog = Dialogs.NONE
+        state.say("Contraseña cambiada. Cerramos tu sesión en otros celulares.", Tone.SUCCESS, MoviMood.HAPPY)
+    }
+
     override fun setLargeText(enabled: Boolean) {
         state.largeText = enabled
         prefs.edit { putBoolean("large_text", enabled) }
