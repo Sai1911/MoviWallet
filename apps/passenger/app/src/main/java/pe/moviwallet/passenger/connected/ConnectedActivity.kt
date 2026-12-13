@@ -266,7 +266,7 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
                 val signature = android.util.Base64.encodeToString(PassKeys.sign(c.getString("payload")), android.util.Base64.NO_WRAP)
                 val r = api("/pay", JSONObject().put("challengeId", c.getString("id")).put("credentialId", state.credential).put("signature", signature), UUID.randomUUID().toString())
                 state.wallet = api("/wallet")
-                kotlinx.coroutines.delay((1800 - (elapsed() - started)).coerceAtLeast(0))
+                kotlinx.coroutines.delay((2200 - (elapsed() - started)).coerceAtLeast(600))
                 state.payResult = r.put("operator", operator)
                 state.mood = if (r.optString("status") == "APPROVED") MoviMood.HAPPY else MoviMood.WORRIED
             } finally { state.paying = false }

@@ -75,5 +75,14 @@ object Texts {
 
     fun dueDate(iso: String): String = runCatching { Instant.parse(iso).atZone(lima).format(DateTimeFormatter.ofPattern("EEEE d 'de' MMMM, h:mm a", spanish)) }.getOrDefault(iso)
 
+    /** Lo que se cobrará hoy según el beneficio y la hora de Lima (misma regla que la API). */
+    fun fareFor(profile: String, base: Int, pricing: JSONObject): Int {
+        if (profile == "PNP" || profile == "CONADIS") return 0
+        val hour = java.time.ZonedDateTime.now(lima).hour
+        val studyHours = hour >= pricing.optInt("start_hour") && hour < pricing.optInt("end_hour")
+        if ((profile == "UNIVERSITARIO" || profile == "INSTITUTO") && !studyHours) return base
+        return if (profile in setOf("UNIVERSITARIO", "INSTITUTO", "ESCOLAR")) base / 2 else base
+    }
+
     fun firstName(name: String) = name.trim().split(" ").firstOrNull().orEmpty()
 }

@@ -89,8 +89,9 @@ private fun PassCard(state: PassengerState, actions: PassengerActions) {
                     emergencyHint(state)?.let { Body(it) }
                     val p = state.wallet?.optJSONObject("pricing")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OperatorButton("A", p?.optInt("a"), Icons.Filled.Train, Modifier.weight(1f), !state.busy) { actions.pay("A") }
-                        OperatorButton("B", p?.optInt("b"), Icons.Filled.DirectionsBus, Modifier.weight(1f), !state.busy) { actions.pay("B") }
+                        val fare = { base: Int -> p?.let { Texts.fareFor(state.profile, base, it) } }
+                        OperatorButton("A", p?.let { fare(it.optInt("a")) }, p?.optInt("a"), Icons.Filled.Train, Modifier.weight(1f), !state.busy) { actions.pay("A") }
+                        OperatorButton("B", p?.let { fare(it.optInt("b")) }, p?.optInt("b"), Icons.Filled.DirectionsBus, Modifier.weight(1f), !state.busy) { actions.pay("B") }
                     }
                 }
             }
@@ -99,7 +100,7 @@ private fun PassCard(state: PassengerState, actions: PassengerActions) {
 }
 
 @Composable
-private fun OperatorButton(op: String, fare: Int?, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
+private fun OperatorButton(op: String, fare: Int?, full: Int?, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick, enabled = enabled, shape = RoundedCornerShape(20.dp), color = Color.White,
         modifier = modifier.heightIn(min = 112.dp).semantics { contentDescription = "Pagar en Empresa $op" + (fare?.let { ", tarifa " + Texts.money(it) } ?: "") }
@@ -108,7 +109,8 @@ private fun OperatorButton(op: String, fare: Int?, icon: androidx.compose.ui.gra
             Icon(icon, contentDescription = null, tint = Movi.BlueDark, modifier = Modifier.size(32.dp))
             Spacer(Modifier.height(6.dp))
             Text("Empresa $op", style = MaterialTheme.typography.titleMedium, color = Movi.Ink)
-            if (fare != null) Text(Texts.money(fare), style = MaterialTheme.typography.bodyLarge, color = Movi.InkMuted)
+            if (fare != null) Text(Texts.money(fare), style = MaterialTheme.typography.titleLarge, color = Movi.BlueDark)
+            if (fare != null && full != null && fare < full) Text(if (fare == 0) "Pase libre" else "Medio pasaje", style = MaterialTheme.typography.labelLarge, color = Movi.SuccessInk)
         }
     }
 }

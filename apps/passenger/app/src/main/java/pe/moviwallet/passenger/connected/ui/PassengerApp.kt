@@ -221,6 +221,15 @@ private fun TopBar(state: PassengerState, actions: PassengerActions) {
 /** Billetera bloqueada: nada se ve ni se usa hasta confirmar con huella, rostro o PIN. */
 @Composable
 private fun LockScreen(state: PassengerState, actions: PassengerActions) {
+    // Íconos claros en la barra de estado sobre el fondo oscuro; al salir vuelven a ser oscuros.
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(Unit) {
+        val window = (view.context as? android.app.Activity)?.window
+        val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        val before = bars?.isAppearanceLightStatusBars
+        bars?.isAppearanceLightStatusBars = false
+        onDispose { if (before != null) bars.isAppearanceLightStatusBars = before }
+    }
     Column(
         Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Movi.Navy, Movi.BlueDark))).padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
