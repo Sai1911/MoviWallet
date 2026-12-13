@@ -15,6 +15,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "MoviWallet"
         manifestPlaceholders["cleartext"] = "false"
+        // Dirección del servidor por defecto. Para la nube: gradlew assembleDebug -PapiUrl=https://tu-servicio.onrender.com
+        val apiUrl = (project.findProperty("apiUrl") as String?) ?: "http://10.0.2.2:3001"
+        buildConfigField("String", "API_URL", "\"" + apiUrl.trimEnd('/') + "\"")
     }
     buildTypes {
         getByName("debug") { manifestPlaceholders["cleartext"] = "true" }
@@ -27,7 +30,7 @@ android {
         }
     }
     testBuildType = "qa"
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
