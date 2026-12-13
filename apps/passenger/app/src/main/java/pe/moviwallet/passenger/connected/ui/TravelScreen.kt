@@ -52,7 +52,7 @@ fun TravelScreen(state: PassengerState, actions: PassengerActions) {
     }
 }
 
-/** Tarjeta principal: guía hasta poder pagar y, ya listo, el pago con NFC en un toque. */
+/** Tarjeta principal: guía hasta poder pagar y, ya listo, el pago en un toque. */
 @Composable
 private fun PassCard(state: PassengerState, actions: PassengerActions) {
     val result = state.payResult
@@ -85,13 +85,13 @@ private fun PassCard(state: PassengerState, actions: PassengerActions) {
                 else -> {
                     PassIcon(Icons.Filled.Contactless, pulse = false)
                     Headline("Acerca tu celular para pagar")
-                    Body("Elige la empresa del bus al que subes. Se cobra al instante.")
+                    Body("Elige dónde subes: Corredor o Tren. Se cobra al instante.")
                     emergencyHint(state)?.let { Body(it) }
                     val p = state.wallet?.optJSONObject("pricing")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         val fare = { base: Int -> p?.let { Texts.fareFor(state.profile, base, it) } }
-                        OperatorButton("A", p?.let { fare(it.optInt("a")) }, p?.optInt("a"), Icons.Filled.Train, Modifier.weight(1f), !state.busy) { actions.pay("A") }
-                        OperatorButton("B", p?.let { fare(it.optInt("b")) }, p?.optInt("b"), Icons.Filled.DirectionsBus, Modifier.weight(1f), !state.busy) { actions.pay("B") }
+                        OperatorButton("A", p?.let { fare(it.optInt("a")) }, p?.optInt("a"), Icons.Filled.DirectionsBus, Modifier.weight(1f), !state.busy) { actions.pay("A") }
+                        OperatorButton("B", p?.let { fare(it.optInt("b")) }, p?.optInt("b"), Icons.Filled.Train, Modifier.weight(1f), !state.busy) { actions.pay("B") }
                     }
                 }
             }
@@ -103,12 +103,12 @@ private fun PassCard(state: PassengerState, actions: PassengerActions) {
 private fun OperatorButton(op: String, fare: Int?, full: Int?, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick, enabled = enabled, shape = RoundedCornerShape(20.dp), color = Color.White,
-        modifier = modifier.heightIn(min = 112.dp).semantics { contentDescription = "Pagar en Empresa $op" + (fare?.let { ", tarifa " + Texts.money(it) } ?: "") }
+        modifier = modifier.heightIn(min = 112.dp).semantics { contentDescription = "Pagar en " + Texts.operatorThe(op) + (fare?.let { ", tarifa " + Texts.money(it) } ?: "") }
     ) {
         Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Icon(icon, contentDescription = null, tint = Movi.BlueDark, modifier = Modifier.size(32.dp))
             Spacer(Modifier.height(6.dp))
-            Text("Empresa $op", style = MaterialTheme.typography.titleMedium, color = Movi.Ink)
+            Text(Texts.operatorName(op), style = MaterialTheme.typography.titleMedium, color = Movi.Ink)
             if (fare != null) Text(Texts.money(fare), style = MaterialTheme.typography.titleLarge, color = Movi.BlueDark)
             if (fare != null && full != null && fare < full) Text(if (fare == 0) "Pase libre" else "Medio pasaje", style = MaterialTheme.typography.labelLarge, color = Movi.SuccessInk)
         }
@@ -124,7 +124,7 @@ private fun PayResult(state: PassengerState, r: org.json.JSONObject) {
             PassIcon(Icons.Filled.CheckCircle, pulse = false, tint = Movi.Mint)
             Headline("¡Pago aprobado!")
             Text(Texts.money(e?.optInt("amount") ?: 0), color = Color.White, style = MaterialTheme.typography.displaySmall)
-            Body("Empresa $op · Saldo: ${Texts.money(e?.optInt("balance_after") ?: (state.estimatedBalance ?: 0))}")
+            Body("${Texts.operatorName(op)} · Saldo: ${Texts.money(e?.optInt("balance_after") ?: (state.estimatedBalance ?: 0))}")
             if (r.optBoolean("offline")) Body("Pagado sin conexión. Se registrará cuando vuelva internet.")
             val saved = (e?.optInt("transfer_discount") ?: 0) + (e?.optInt("profile_discount") ?: 0)
             if (saved > 0) Body("Ahorraste ${Texts.moneyInline(saved)} en este viaje.")
@@ -134,7 +134,7 @@ private fun PayResult(state: PassengerState, r: org.json.JSONObject) {
         "REPEATED" -> {
             PassIcon(Icons.Filled.CheckCircle, pulse = false)
             Headline("Este viaje ya se cobró")
-            Body("Acabas de pagar en la Empresa $op. No se cobró dos veces.")
+            Body("Acabas de pagar en ${Texts.operatorThe(op)}. No se cobró dos veces.")
             BigButton("Entendido", onClick = { state.payResult = null }, container = Color.White, content = Movi.BlueDark)
         }
         "INSUFFICIENT" -> {
@@ -212,7 +212,7 @@ private fun TransferWindow(state: PassengerState) {
                     Text("Podrás usarlo otra vez en tu próximo viaje.", style = MaterialTheme.typography.bodyLarge, color = Movi.SuccessInk)
                 } else {
                     Text("Ahorra S/ 0.50 en tu transbordo", style = MaterialTheme.typography.titleMedium, color = Movi.SuccessInk)
-                    Text("Tu primer viaje fue en Empresa ${w.optString("origin_operator")}. Sube a otra empresa hasta las ${Texts.hour(end)}",
+                    Text("Tu primer viaje fue en ${Texts.operatorThe(w.optString("origin_operator"))}. Sube al ${if (w.optString("origin_operator") == "A") "Tren" else "Corredor"} hasta las ${Texts.hour(end)}",
                         style = MaterialTheme.typography.bodyLarge, color = Movi.SuccessInk)
                 }
             }
@@ -225,7 +225,7 @@ private fun Fares(state: PassengerState) {
     val p = state.wallet?.optJSONObject("pricing") ?: return
     Panel {
         SectionTitle("Descuentos")
-        MenuRow(Icons.Filled.SwapHoriz, "Transbordo", "Al cambiar de empresa antes de 2 horas, ahorras S/ 0.50 una vez.", Movi.SuccessInk)
+        MenuRow(Icons.Filled.SwapHoriz, "Transbordo", "Al cambiar entre Corredor y Tren antes de 2 horas, ahorras S/ 0.50 una vez.", Movi.SuccessInk)
         MenuRow(Icons.Filled.School, "Medio pasaje",
             "Universitarios e institutos: de ${p.optInt("start_hour")}:00 a ${p.optInt("end_hour")}:00. Escolares: todo el día.", Color(0xFFB45309))
     }

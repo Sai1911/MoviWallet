@@ -9,8 +9,8 @@ La API crea estas cuentas la primera vez que arranca y, después, en cada arranq
 | Vista | Correo | Contraseña |
 |---|---|---|
 | Panel de administración | `admin@moviwallet.test` | `MoviAdmin-2026` |
-| Lector, Empresa A | `lector.a@moviwallet.test` | `MoviLectorA-2026` |
-| Lector, Empresa B | `lector.b@moviwallet.test` | `MoviLectorB-2026` |
+| Validador del Corredor | `lector.a@moviwallet.test` | `MoviLectorA-2026` |
+| Validador del Tren | `lector.b@moviwallet.test` | `MoviLectorB-2026` |
 | Pasajeros (todos) | ver tabla siguiente | `MoviPasajero-2026` |
 
 | Pasajero | Correo | DNI | Saldo inicial | Qué muestra |
@@ -83,11 +83,11 @@ La barra de abajo tiene **Inicio**, **Historial**, el botón grande **Pagar** al
 La app se abre con **huella, rostro o el PIN del celular** (en el emulador de la demo, PIN `1111`). Sin desbloquearla no se ve ni se usa nada. Si queda más de un minuto en segundo plano, se bloquea otra vez.
 
 1. Con Rosa: **Pagar → Vincular este dispositivo** (una sola vez por celular).
-2. En **Acerca tu celular para pagar** toca **Empresa A** o **Empresa B**.
+2. En **Acerca tu celular para pagar** toca **Corredor** o **Tren**.
 3. Se muestra «Acerca tu celular…» y en un par de segundos sale **¡Pago aprobado!** con el monto, la empresa y el saldo. No pide huella otra vez: ya la pidió al abrir la app.
 4. Para el transbordo, paga después en la otra empresa antes de que pasen 2 horas: se descuentan S/ 0.50.
 
-Cómo funciona por dentro: el validador del bus de esa empresa emite un desafío de un solo uso, el celular lo firma con su llave guardada en el hardware del teléfono y la API cobra. En esta versión el desafío viaja por internet en lugar de por NFC, así se puede presentar con un solo celular o con el emulador.
+Cómo funciona por dentro: el validador del Corredor o del Tren emite un desafío de un solo uso, el celular lo firma con su llave guardada en el hardware del teléfono y la API cobra. En esta versión el desafío viaja por internet, así se puede presentar con un solo celular o con el emulador.
 
 ## Pagar sin internet
 

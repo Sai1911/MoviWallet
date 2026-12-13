@@ -33,7 +33,7 @@ fun HistoryScreen(state: PassengerState) {
         state.offlineQueue.sortedByDescending { it.optLong("at") }.forEach { t ->
             Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Viaje en Empresa ${t.optString("operator")} · Pendiente", style = MaterialTheme.typography.titleMedium, color = Movi.Ink)
+                    Text("Viaje en ${Texts.operatorThe(t.optString("operator"))} · Pendiente", style = MaterialTheme.typography.titleMedium, color = Movi.Ink)
                     Text(Texts.date(java.time.Instant.ofEpochMilli(t.optLong("at")).toString()), style = MaterialTheme.typography.bodyMedium, color = Movi.InkMuted)
                 }
                 Text("− " + Texts.money(t.optInt("amount")), style = MaterialTheme.typography.titleMedium, color = Movi.Ink)

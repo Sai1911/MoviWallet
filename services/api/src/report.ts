@@ -2,8 +2,8 @@ import {zipSync,strToU8} from 'fflate';
 import PDFDocument from 'pdfkit';
 import {StreamableFile} from '@nestjs/common';
 export async function report(rows:any[],format:string){
- const columns=['Fecha (Lima)','Cuenta','Movimiento','Empresa','Importe (S/)','Saldo (S/)','Comprobante'];
- const values=rows.map(r=>[r.created_at.toLocaleString('es-PE',{timeZone:'America/Lima'}),r.email,({TOPUP:'Recarga',TRIP:'Viaje',SENT:'Envío',RECEIVED:'Recepción',REPAY:'Pago de pasaje de emergencia'} as Record<string,string>)[r.type],r.operator_id||'—',r.amount/100,r.balance_after/100,r.id]);
+ const columns=['Fecha (Lima)','Cuenta','Movimiento','Servicio','Importe (S/)','Saldo (S/)','Comprobante'];
+ const values=rows.map(r=>[r.created_at.toLocaleString('es-PE',{timeZone:'America/Lima'}),r.email,({TOPUP:'Recarga',TRIP:'Viaje',SENT:'Envío',RECEIVED:'Recepción',REPAY:'Pago de pasaje de emergencia'} as Record<string,string>)[r.type],(({A:'Corredor',B:'Tren'} as Record<string,string>)[r.operator_id]??'—'),r.amount/100,r.balance_after/100,r.id]);
  const disposition='attachment; filename="MoviWallet.'+format+'"';
  if(format==='xlsx'){
  const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';

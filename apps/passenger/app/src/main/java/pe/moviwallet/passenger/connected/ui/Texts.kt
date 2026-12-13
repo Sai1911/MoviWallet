@@ -27,13 +27,18 @@ object Texts {
         else -> "− " + money(e.optInt("amount"))
     }
 
+    /** Nombre visible de cada servicio: A es el Corredor y B el Tren. */
+    fun operatorName(op: String) = when (op) { "A" -> "Corredor"; "B" -> "Tren"; else -> op }
+    /** Con artículo, para frases: «en el Corredor». */
+    fun operatorThe(op: String) = "el " + operatorName(op)
+
     fun movement(e: JSONObject) = when (e.optString("type")) {
         "TOPUP" -> if (e.optString("peer").startsWith("TARJETA")) "Recarga con " + e.optString("peer").removePrefix("TARJETA ").replace(' ', '\u00A0') else "Recarga"
         "SENT" -> "Envío a " + e.optString("peer")
         "RECEIVED" -> "Recibido de " + e.optString("peer")
         "REPAY" -> if (e.optString("peer").startsWith("TARJETA")) "Pasaje de emergencia pagado con " + e.optString("peer").removePrefix("TARJETA ")
             else "Pasaje de emergencia pagado con tu recarga"
-        else -> "Viaje en Empresa " + e.optString("operator_id") +
+        else -> "Viaje en " + operatorThe(e.optString("operator_id")) +
             (if (e.optString("peer") == "SIN CONEXION") " sin conexión" else "") +
             if (e.optInt("advance") > 0) " (adelantado)" else ""
     }
