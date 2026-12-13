@@ -18,9 +18,25 @@ const STATUS:Record<string,{label:string,tone:string,icon:string}>={
 const SOURCE:Record<string,string>={PADRON_IDENTIDAD:'Padrón de identidad',PADRON_MATRICULA:'Registro de matrícula',PADRON_ESCOLAR:'Registro escolar',PADRON_PNP:'Registro policial',PADRON_CONADIS:'Registro CONADIS',MANUAL:'Revisión del equipo'};
 const ENTRY:Record<string,string>={TOPUP:'Recarga',TRIP:'Viaje',SENT:'Envío',RECEIVED:'Recepción',REPAY:'Pago de pasaje de emergencia'};
 const AUDIT:Record<string,string>={ADVANCE_CARD_CHARGED:'Cobró un pasaje de emergencia a la tarjeta',ADVANCE_CARD_DECLINED:'La tarjeta rechazó el cobro del pasaje de emergencia',AUTO_APPROVED:'Aprobación automática por padrón',AUTO_REJECTED:'Rechazo automático por padrón',REVIEW_APPROVED:'Aprobó una solicitud',REVIEW_REJECTED:'Rechazó una solicitud',REVIEW_REVOKED:'Anuló una aprobación',PRICING:'Cambió las tarifas',BIND_DEVICE:'Vinculó un celular',REVOKE_CREDENTIAL:'Desvinculó un celular',VIEW_EVIDENCE:'Vio fotos de una solicitud',EMAIL_VERIFY:'Verificó su correo',EMAIL_RESET:'Cambió su contraseña'};
-const TABS:[string,string,string][]=[
- ['applications','Solicitudes','🪪'],['dashboard','Resumen y reportes','📊'],['pricing','Tarifas','🚌'],
- ['entries','Movimientos','💳'],['credentials','Credenciales','📱'],['registry','Padrones','🗃'],['audit','Auditoría','🗂'],
+/** Íconos de línea propios (se ven igual en todos los sistemas, a diferencia de los emojis). */
+const ICONS:Record<string,string>={
+ applications:'M4 5h16v14H4zM8 10h4M8 14h8M15 9.5a1.5 1.5 0 1 0 0 .01',
+ dashboard:'M4 20V10M10 20V4M16 20v-7M22 20H2',
+ entries:'M3 7h18M3 12h18M3 17h12',
+ pricing:'M5 17h14V7a3 3 0 0 0-3-3H8a3 3 0 0 0-3 3zM5 12h14M8 20v-3M16 20v-3',
+ registry:'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+ credentials:'M7 2h10v20H7zM11 18h2',
+ audit:'M12 8v4l3 2M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9',
+ refresh:'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
+ download:'M12 4v11M7 10l5 5 5-5M4 20h16',
+ logout:'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
+};
+function Icon({name}:{name:string}){
+ return <svg className="icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]}/></svg>;
+}
+const GROUPS:[string,[string,string][]][]=[
+ ['Operación',[['applications','Solicitudes'],['dashboard','Resumen y reportes'],['entries','Movimientos']]],
+ ['Configuración',[['pricing','Tarifas'],['registry','Padrones'],['credentials','Celulares'],['audit','Auditoría']]],
 ];
 const TITLES:Record<string,[string,string]>={
  applications:['Solicitudes de identidad y beneficios','Se verifican al instante con los padrones. Aquí revisas las que necesitan a una persona.'],
@@ -62,7 +78,7 @@ export default function Page(){
   if(busy)return;setBusy(true);setMessage('');
   try{await fn()}catch(e){setTone('bad');setMessage(e instanceof Error?e.message:'No se pudo conectar con el servidor')}finally{setBusy(false)}
  }
- const ok=(text:string)=>{setTone('ok');setMessage(text)};
+ const ok=(text:string)=>{setTone('ok');setMessage(text);setTimeout(()=>setMessage(m=>m===text?'':m),5000)};
  async function refresh(t=token){setData(await api('/admin',undefined,t))}
 
  const pending=data?.applications?.filter((r:Row)=>r.effective_status==='PENDING').length??0;
@@ -88,17 +104,19 @@ export default function Page(){
   <aside className="sidebar">
    <div className="brand"><div className="logo small" aria-hidden="true">M</div><div><strong>MoviWallet</strong><span>Administración</span></div></div>
    <nav aria-label="Secciones">
-    {TABS.map(([key,label,icon])=><button key={key} className="navitem" aria-pressed={tab===key} onClick={()=>{setTab(key);if(key==='registry'&&!registry)run(async()=>setRegistry(await api('/admin/registry')))}}>
-     <span aria-hidden="true">{icon}</span><span>{label}</span>{key==='applications'&&pending>0&&<span className="count" aria-label={pending+' pendientes'}>{pending}</span>}
-    </button>)}
+    {GROUPS.map(([group,items])=><div key={group} className="navgroup"><span className="navlabel">{group}</span>
+     {items.map(([key,label])=><button key={key} className="navitem" aria-current={tab===key?'page':undefined} onClick={()=>{setTab(key);setMessage('');if(key==='registry'&&!registry)run(async()=>setRegistry(await api('/admin/registry')))}}>
+      <Icon name={key}/><span>{label}</span>{key==='applications'&&pending>0&&<span className="count" aria-label={pending+' pendientes'}>{pending}</span>}
+     </button>)}
+    </div>)}
    </nav>
-   <button className="ghost" onClick={()=>run(async()=>{await api('/auth/logout',{});signOut()})}>Cerrar sesión</button>
+   <button className="ghost" onClick={()=>run(async()=>{await api('/auth/logout',{});signOut()})}><Icon name="logout"/>Cerrar sesión</button>
   </aside>
 
   <main className="content">
    <header className="top">
     <div><h1>{TITLES[tab][0]}</h1><p className="muted">{TITLES[tab][1]}</p></div>
-    <button className="secondary" disabled={busy} onClick={()=>run(async()=>{await refresh();ok('Datos actualizados')})}><span aria-hidden="true">↻ </span>Actualizar</button>
+    <button className="secondary" disabled={busy} onClick={()=>run(async()=>{await refresh();ok('Datos actualizados')})}><Icon name="refresh"/>Actualizar</button>
    </header>
    {message&&<p role={tone==='bad'?'alert':'status'} className={'notice '+tone}>{message}<button className="close" aria-label="Cerrar aviso" onClick={()=>setMessage('')}>×</button></p>}
    {busy&&<div className="loading" role="progressbar" aria-label="Cargando"/>}
@@ -106,17 +124,18 @@ export default function Page(){
    {data&&<section className="card">
     {tab==='applications'&&<>
      <div className="filters" role="group" aria-label="Filtrar por estado">
-      {[['ALL','Todas'],['PENDING','En revisión'],['APPROVED','Aprobadas'],['REJECTED','Rechazadas']].map(([k,l])=><button key={k} className="chip" aria-pressed={filter===k} onClick={()=>setFilter(k)}>{l}</button>)}
+      {[['ALL','Todas'],['PENDING','En revisión'],['APPROVED','Aprobadas'],['REJECTED','Rechazadas']].map(([k,l])=><button key={k} className="chip" aria-pressed={filter===k} onClick={()=>setFilter(k)}>{l} <span className="chipcount">{(data.applications??[]).filter((r:Row)=>k==='ALL'||r.effective_status===k).length}</span></button>)}
      </div>
      <div className="table"><table>
       <thead><tr><th>Persona</th><th>Solicitud</th><th>Detalle</th><th>Estado</th><th>Vigencia</th><th><span className="sr">Acción</span></th></tr></thead>
       <tbody>{apps.map((r:Row)=><tr key={r.id}>
        <td><strong>{r.name}</strong><small>{r.email}</small></td>
        <td>{KIND[r.kind]??r.kind}<small>N.º {r.document_ref}</small></td>
-       <td>{r.evidence}{r.photos&&<small>📎 Incluye fotos</small>}</td>
+       <td>{r.evidence}{r.photos&&<small>Incluye fotos</small>}</td>
        <td><Badge status={r.effective_status}/>{r.reason&&<small>{r.reason}</small>}<small>{SOURCE[r.provider]??''}</small></td>
        <td>{r.expires_at?new Date(r.expires_at).toLocaleDateString('es-PE'):'—'}</td>
-       <td>{['PENDING','APPROVED'].includes(r.status)&&<button className="primary" disabled={busy} onClick={()=>{setPhotos({});setReview(r);setReason('')}}>Revisar</button>}</td>
+       <td>{r.status==='PENDING'&&<button className="primary" disabled={busy} onClick={()=>{setPhotos({});setReview(r);setReason('')}}>Revisar</button>}
+        {r.status==='APPROVED'&&<button className="secondary" disabled={busy} onClick={()=>{setPhotos({});setReview(r);setReason('')}}>Gestionar</button>}</td>
       </tr>)}</tbody>
      </table></div>
      {apps.length===0&&<p className="empty">No hay solicitudes en esta vista.</p>}
@@ -142,7 +161,7 @@ export default function Page(){
        <td>{r.brand?r.brand+' •••• '+r.last4:'—'}</td>
        <td>{r.advance_blocked?<span className="badge bad">✖ Cobro rechazado</span>:<span className="badge warn">⏳ Por pagar</span>}</td>
       </tr>)}</tbody></table></div>:<p className="empty">No hay pasajes de emergencia pendientes.</p>}
-     <div className="actions">{['xlsx','pdf'].map(f=><button className="secondary" key={f} onClick={()=>run(async()=>{await download(f);ok('Reporte descargado')})}><span aria-hidden="true">⬇ </span>Descargar {f==='xlsx'?'Excel':'PDF'}</button>)}</div>
+     <div className="actions">{['xlsx','pdf'].map(f=><button className="secondary" key={f} onClick={()=>run(async()=>{await download(f);ok('Reporte descargado')})}><Icon name="download"/>Descargar {f==='xlsx'?'Excel':'PDF'}</button>)}</div>
     </>}
 
     {tab==='pricing'&&<form className="form" key={JSON.stringify(data.pricing)} onSubmit={e=>{e.preventDefault();const form=new FormData(e.currentTarget);const n=(k:string)=>Number(form.get(k));run(async()=>{await api('/admin/pricing',{a:Math.round(n('a')*100),b:Math.round(n('b')*100),start_hour:n('start_hour'),end_hour:n('end_hour')});await refresh();ok('Tarifas actualizadas')})}}>
@@ -160,7 +179,7 @@ export default function Page(){
     {tab==='entries'&&<div className="table"><table>
      <thead><tr><th>Usuario</th><th>Operación</th><th>Importe</th><th>Saldo después</th><th>Descuento</th><th>Fecha</th></tr></thead>
      <tbody>{data.entries.map((r:Row)=><tr key={r.id}>
-      <td>{r.email}</td><td>{ENTRY[r.type]??r.type}{r.operator_id?' · Empresa '+r.operator_id:''}{r.advance>0&&<small>Adelantado {money(r.advance)}</small>}{r.type==='REPAY'&&<small>{r.peer==='RECARGA'?'Con su recarga':'Con '+String(r.peer).replace('TARJETA ','')}</small>}<small>{r.id}</small></td>
+      <td>{r.email}</td><td>{ENTRY[r.type]??r.type}{r.operator_id?' · Empresa '+r.operator_id:''}{r.advance>0&&<small>Adelantado {money(r.advance)}</small>}{r.type==='REPAY'&&<small>{r.peer==='RECARGA'?'Con su recarga':'Con '+String(r.peer).replace('TARJETA ','')}</small>}{r.type==='TOPUP'&&r.peer&&<small>Con {String(r.peer).replace('TARJETA ','')}</small>}</td>
       <td className={['TOPUP','RECEIVED'].includes(r.type)?'in':''}>{['TOPUP','RECEIVED'].includes(r.type)?'+ ':'− '}{money(r.amount)}</td>
       <td>{money(r.balance_after)}</td><td>{money(r.profile_discount+r.transfer_discount)}</td><td>{date(r.created_at)}</td>
      </tr>)}</tbody>
@@ -198,8 +217,8 @@ export default function Page(){
    </section>}
    </main>
 
-  {review&&<div className="modal" role="dialog" aria-modal="true" aria-labelledby="review-title"><form className="card" onSubmit={e=>e.preventDefault()}>
-   <h2 id="review-title">Revisar: {KIND[review.kind]??review.kind}</h2>
+  {review&&<div className="modal" role="dialog" aria-modal="true" aria-labelledby="review-title" onKeyDown={e=>{if(e.key==='Escape')setReview(null)}}><form className="card" onSubmit={e=>e.preventDefault()}>
+   <h2 id="review-title">{review.status==='PENDING'?'Revisar':'Gestionar'}: {KIND[review.kind]??review.kind}</h2>
    <dl className="facts">
     <dt>Persona</dt><dd>{review.name}<small>{review.email}</small></dd>
     <dt>Documento</dt><dd>{review.document_ref}</dd>
@@ -208,7 +227,7 @@ export default function Page(){
    </dl>
    {review.photos&&photos.id!==review.id&&<button type="button" className="secondary" onClick={()=>run(async()=>setPhotos({id:review.id,...await api('/admin/photos/'+review.id)}))}>Ver fotografías</button>}
    {photos.id===review.id&&<div className="photos">{['documentPhoto','portrait'].map(k=>photos[k]&&<figure key={k}><img alt={k==='portrait'?'Foto del rostro':'Foto del documento'} src={'data:image/jpeg;base64,'+photos[k]}/><figcaption>{k==='portrait'?'Rostro':'Documento'}</figcaption></figure>)}</div>}
-   <label>Motivo de la decisión<textarea required minLength={5} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Ej.: Datos legibles y vigentes"/><small>La persona verá este motivo en su app.</small></label>
+   <label>Motivo de la decisión<textarea autoFocus required minLength={5} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Ej.: Datos legibles y vigentes"/><small>La persona verá este motivo en su app.</small></label>
    {review.provider&&<p className="muted">Origen: {SOURCE[review.provider]??review.provider}</p>}
    {review.status==='PENDING'&&<label>Vigencia hasta<input type="date" value={expiry} onChange={e=>setExpiry(e.target.value)}/></label>}
    <div className="actions">

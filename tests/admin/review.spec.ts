@@ -34,7 +34,7 @@ test('Administrador aprueba y revoca identidad; pasajero no accede al panel',asy
  await expect(student).toContainText('Aprobado');
  expect((await (await request.get('http://localhost:3001/api/v1/wallet',{headers})).json()).profile).toBe('ESCOLAR');
  await page.screenshot({path:'.presentation-build/admin-review-approved.png',fullPage:true});
- await row.getByRole('button',{name:'Revisar'}).click();
+ await row.getByRole('button',{name:'Gestionar'}).click();
  await page.getByLabel('Motivo de la decisión').fill('Revocación de identidad ficticia en prueba');
  await page.getByRole('button',{name:'Revocar',exact:true}).click();
  await expect(row).toContainText('Anulado');
