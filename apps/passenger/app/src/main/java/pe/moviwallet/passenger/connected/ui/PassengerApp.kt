@@ -100,7 +100,7 @@ private fun SignedIn(state: PassengerState, actions: PassengerActions) {
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (!onPage) TopBar(state, actions)
-            if (state.busy && !state.verifying) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Movi.Blue, trackColor = Movi.InfoBg)
+            if (state.busy && !state.verifying && !state.paying) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Movi.Blue, trackColor = Movi.InfoBg)
             Crossfade(state.page to state.tab, label = "Sección") { (page, tab) ->
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     when (page) {
