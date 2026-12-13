@@ -46,7 +46,7 @@ test('Administrador aprueba y revoca identidad; pasajero no accede al panel',asy
  expect(await (await dl).failure()).toBeNull();
  }
  await page.getByRole('button',{name:'Tarifas',exact:true}).click();
- await expect(page.getByLabel('Empresa A en soles')).toBeVisible();
+ await expect(page.getByLabel('Corredor en soles')).toBeVisible();
  await page.getByRole('button',{name:'Cerrar sesión'}).click();
  await expect(page.getByRole('heading',{name:'Acceso del administrador'})).toBeVisible();
 });

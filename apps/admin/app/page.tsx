@@ -7,6 +7,7 @@ const base=process.env.NEXT_PUBLIC_API_URL??'http://localhost:3001/api/v1';
 const money=(n:number)=>'S/ '+(n/100).toFixed(2);
 const date=(v:string)=>new Date(v).toLocaleString('es-PE',{dateStyle:'medium',timeStyle:'short'});
 
+const OPERATOR:Record<string,string>={A:'Corredor',B:'Tren'};
 const KIND:Record<string,string>={IDENTITY:'Documento de identidad',UNIVERSITARIO:'Universitario',INSTITUTO:'Estudiante de instituto',ESCOLAR:'Escolar',PNP:'Policía en actividad',CONADIS:'Persona con discapacidad (CONADIS)'};
 const STATUS:Record<string,{label:string,tone:string,icon:string}>={
  PENDING:{label:'En revisión',tone:'warn',icon:'⏳'},
@@ -156,7 +157,7 @@ export default function Page(){
     {tab==='dashboard'&&<>
      <div className="kpis">
       {data.totals.map((r:Row)=><div className="kpi" key={r.type+(r.operator_id??'')}>
-       <span className="muted">{ENTRY[String(r.type)]??r.type}{r.operator_id?' · Empresa '+r.operator_id:''}</span>
+       <span className="muted">{ENTRY[String(r.type)]??r.type}{r.operator_id?' · '+(OPERATOR[r.operator_id]??r.operator_id):''}</span>
        <strong>{money(Number(r.total))}</strong>
        <span>{r.count} operaciones</span>
        <progress aria-label={(ENTRY[String(r.type)]??r.type)+': '+r.count+' operaciones'} value={r.count} max={Math.max(1,...data.totals.map((v:Row)=>v.count))}/>
@@ -177,7 +178,7 @@ export default function Page(){
     </>}
 
     {tab==='pricing'&&<form className="form" key={JSON.stringify(data.pricing)} onSubmit={e=>{e.preventDefault();const form=new FormData(e.currentTarget);const n=(k:string)=>Number(form.get(k));run(async()=>{await api('/admin/pricing',{a:Math.round(n('a')*100),b:Math.round(n('b')*100),start_hour:n('start_hour'),end_hour:n('end_hour')});await refresh();ok('Tarifas actualizadas')})}}>
-     <div className="grid2">{['a','b'].map(k=><label key={k}>Empresa {k.toUpperCase()} en soles<input name={k} type="number" min="0.02" max="100" step="0.02" required defaultValue={data.pricing[k]/100}/></label>)}</div>
+     <div className="grid2">{['a','b'].map(k=><label key={k}>{OPERATOR[k.toUpperCase()]} en soles<input name={k} type="number" min="0.02" max="100" step="0.02" required defaultValue={data.pricing[k]/100}/></label>)}</div>
      <fieldset><legend>Horario de medio pasaje (hora de Lima)</legend>
       <p className="muted">Para universitarios y estudiantes de instituto. Fuera de este horario pagan tarifa completa. Los escolares tienen medio pasaje todo el día.</p>
       <div className="grid2">
@@ -191,7 +192,7 @@ export default function Page(){
     {tab==='entries'&&<div className="table"><table>
      <thead><tr><th>Usuario</th><th>Operación</th><th>Importe</th><th>Saldo después</th><th>Descuento</th><th>Fecha</th></tr></thead>
      <tbody>{data.entries.map((r:Row)=><tr key={r.id}>
-      <td>{r.email}</td><td>{ENTRY[r.type]??r.type}{r.operator_id?' · Empresa '+r.operator_id:''}{r.advance>0&&<small>Adelantado {money(r.advance)}</small>}{r.type==='REPAY'&&<small>{r.peer==='RECARGA'?'Con su recarga':'Con '+String(r.peer).replace('TARJETA ','')}</small>}{r.type==='TOPUP'&&r.peer&&<small>Con {String(r.peer).replace('TARJETA ','')}</small>}</td>
+      <td>{r.email}</td><td>{ENTRY[r.type]??r.type}{r.operator_id?' · '+(OPERATOR[r.operator_id]??r.operator_id):''}{r.advance>0&&<small>Adelantado {money(r.advance)}</small>}{r.type==='REPAY'&&<small>{r.peer==='RECARGA'?'Con su recarga':'Con '+String(r.peer).replace('TARJETA ','')}</small>}{r.type==='TOPUP'&&r.peer&&<small>Con {String(r.peer).replace('TARJETA ','')}</small>}</td>
       <td className={['TOPUP','RECEIVED'].includes(r.type)?'in':''}>{['TOPUP','RECEIVED'].includes(r.type)?'+ ':'− '}{money(r.amount)}</td>
       <td>{money(r.balance_after)}</td><td>{money(r.profile_discount+r.transfer_discount)}</td><td>{date(r.created_at)}</td>
      </tr>)}</tbody>

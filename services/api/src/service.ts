@@ -37,8 +37,8 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
   await seedRegistry(this.db);
   for(const [email,name,role,op,pass] of [
    [process.env.ADMIN_EMAIL||DEMO.admin.email,'Administración MoviWallet','ADMIN',null,process.env.ADMIN_PASSWORD||DEMO.admin.password],
-   [DEMO.readerA.email,'Lector Empresa A','READER','A',process.env.READER_A_PASSWORD||DEMO.readerA.password],
-   [DEMO.readerB.email,'Lector Empresa B','READER','B',process.env.READER_B_PASSWORD||DEMO.readerB.password]
+   [DEMO.readerA.email,'Validador Corredor','READER','A',process.env.READER_A_PASSWORD||DEMO.readerA.password],
+   [DEMO.readerB.email,'Validador Tren','READER','B',process.env.READER_B_PASSWORD||DEMO.readerB.password]
   ]){
    await this.db.query('INSERT INTO users(id,email,name,document,password_hash,role,operator_id) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(email) DO UPDATE SET password_hash=excluded.password_hash,name=excluded.name',[randomUUID(),email,name,'DEMO',await hashPassword(pass!),role,op]);
   }
@@ -193,7 +193,7 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
   return {results};
  }
  /** Validador del bus de una empresa: la cuenta de lector de ese operador. */
- async validator(operator:string):Promise<Actor>{const op=z.enum(['A','B']).parse(operator);const r=(await this.db.query("SELECT id,email,name,role,operator_id FROM users WHERE role='READER' AND operator_id=$1 ORDER BY created_at LIMIT 1",[op])).rows[0];if(!r)fail(503,'La empresa '+op+' no tiene validador disponible');return r}
+ async validator(operator:string):Promise<Actor>{const op=z.enum(['A','B']).parse(operator);const r=(await this.db.query("SELECT id,email,name,role,operator_id FROM users WHERE role='READER' AND operator_id=$1 ORDER BY created_at LIMIT 1",[op])).rows[0];if(!r)fail(503,(op==='A'?'El Corredor':'El Tren')+' no tiene validador disponible');return r}
  /** Pago desde el celular: el validador del bus emite el desafío y el pasajero lo firma con su llave protegida por huella o PIN. */
  async payChallenge(a:Actor,raw:unknown){const b=z.object({operator:z.enum(['A','B'])}).strict().parse(raw);if(!(await this.db.query('SELECT 1 FROM credentials WHERE user_id=$1 AND NOT revoked',[a.id])).rowCount)fail(409,'Primero vincula este celular');return this.challenge(await this.validator(b.operator))}
  async pay(a:Actor,key:string,raw:unknown){const b=z.object({challengeId:uuid,credentialId:uuid,signature:z.string().min(40).max(300)}).strict().parse(raw);

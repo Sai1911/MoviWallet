@@ -24,7 +24,7 @@ import java.util.UUID
 
 /**
  * Billetera conectada a la API local. Aquí vive la lógica (sesión, recargas, envíos,
- * solicitudes y pase NFC); las pantallas están en el paquete `connected.ui`.
+ * solicitudes y pagos); las pantallas están en el paquete `connected.ui`.
  */
 class ConnectedActivity : FragmentActivity(), PassengerActions {
     private lateinit var session: SecureSession
@@ -367,7 +367,7 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
 
     /**
      * Paga el pasaje: el validador del bus emite un desafío, este celular lo firma con su llave
-     * (en el hardware) y la API cobra. La pantalla muestra el pago con NFC mientras tanto.
+     * (en el hardware) y la API cobra. La pantalla muestra «Acerca tu celular…» mientras tanto.
      */
     override fun pay(operator: String) {
         if (state.credential.isBlank()) { state.say("Primero vincula este celular.", Tone.INFO); return }
