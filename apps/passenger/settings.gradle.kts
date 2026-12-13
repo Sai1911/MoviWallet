@@ -5,5 +5,3 @@ dependencyResolutionManagement {
 }
 rootProject.name = "MoviWallet"
 include(":app")
-include(":reader")
-project(":reader").projectDir = file("../reader")
