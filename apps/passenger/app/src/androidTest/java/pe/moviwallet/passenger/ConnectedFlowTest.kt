@@ -22,7 +22,7 @@ class ConnectedFlowTest {
         val session=SecureSession(context)
         LocalApi.request(base,"/cards",auth.getString("token"),JSONObject().put("number","4242424242424242").put("expMonth",12).put("expYear",30).put("cvv","123").put("holder","Prueba Android"))
         session.save(JSONObject().put("base",base).put("token",auth.getString("token")))
-        ActivityScenario.launch(ConnectedActivity::class.java).use { activity->
+        ActivityScenario.launch<ConnectedActivity>(android.content.Intent(InstrumentationRegistry.getInstrumentation().targetContext,ConnectedActivity::class.java).putExtra(ConnectedActivity.SKIP_LOCK,true)).use { activity->
             waitFor("Saldo y solicitudes actualizados")
             compose.onNodeWithText("S/ 0.00").assertExists()
             compose.onAllNodesWithText("Recargar")[0].performClick()
@@ -83,7 +83,7 @@ class ConnectedFlowTest {
         try {LocalApi.request(base,"/topups",auth.getString("token"),body,key);fail("Debe perderse la respuesta simulada")}catch(e:ApiError){assertEquals(504,e.status)}
         val session=SecureSession(context)
         session.save(JSONObject().put("base",base).put("email",email).put("token","expired-test-token").put("pending",body).put("pendingKey",key))
-        ActivityScenario.launch(ConnectedActivity::class.java).use {
+        ActivityScenario.launch<ConnectedActivity>(android.content.Intent(InstrumentationRegistry.getInstrumentation().targetContext,ConnectedActivity::class.java).putExtra(ConnectedActivity.SKIP_LOCK,true)).use {
             waitFor("Ingresar")
             compose.onNodeWithText("Contraseña").performScrollTo().performTextInput(password)
             compose.onNodeWithText("Ingresar").performScrollTo().performClick()
@@ -107,7 +107,7 @@ class ConnectedFlowTest {
         val session=SecureSession(context)
         session.save(JSONObject().put("base",base).put("token",a.getString("token")).put("email",a.getJSONObject("user").getString("email")))
         try{
-            ActivityScenario.launch(ConnectedActivity::class.java).use {
+            ActivityScenario.launch<ConnectedActivity>(android.content.Intent(InstrumentationRegistry.getInstrumentation().targetContext,ConnectedActivity::class.java).putExtra(ConnectedActivity.SKIP_LOCK,true)).use {
                 waitFor("Saldo y solicitudes actualizados")
                 compose.onNodeWithText("Enviar saldo").performScrollTo().performClick()
                 compose.onNodeWithText("Correo de destino").performTextInput(email)

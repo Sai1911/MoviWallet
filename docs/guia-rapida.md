@@ -78,17 +78,16 @@ La barra de abajo tiene **Inicio**, **Historial**, el botón grande **Pagar** al
 - **Pagar:** guía de 3 pasos, tarifas y descuento por transbordo.
 - **Mi cuenta → Letra más grande:** agranda todos los textos.
 
-## Paso 4. Pagar con NFC y biometría (dos celulares)
+## Paso 4. Pagar el pasaje
 
-El emulador no tiene NFC, así que el cobro real necesita dos celulares Android con NFC.
+La app se abre con **huella, rostro o el PIN del celular** (en el emulador de la demo, PIN `1111`). Sin desbloquearla no se ve ni se usa nada. Si queda más de un minuto en segundo plano, se bloquea otra vez.
 
-1. **Celular del pasajero:** debe tener una huella o rostro registrado en Ajustes y NFC activado.
-2. **Celular del lector:** en Android Studio elige el módulo **reader** y pulsa **Run ▶**. Toca **Conexión**, escribe la dirección del servidor y entra con `lector.a@moviwallet.test` / `MoviLectorA-2026`.
-3. En el pasajero (Rosa): **Pagar → Vincular este dispositivo**.
-4. En el lector: **Cobrar pasaje**.
-5. En el pasajero: **Pagar mi pasaje** → confirma con tu huella → acerca la parte trasera de ambos celulares.
-6. El lector muestra **Viaje aprobado** en verde, con el cobro y el saldo. En el pasajero el saldo se actualiza solo.
-7. Para probar el transbordo, cobra después con `lector.b@moviwallet.test` / `MoviLectorB-2026` antes de que pasen 2 horas: se descuentan S/ 0.50.
+1. Con Rosa: **Pagar → Vincular este dispositivo** (una sola vez por celular).
+2. En **Pagar con NFC** toca **Empresa A** o **Empresa B**.
+3. Se muestra el pago con NFC y en un par de segundos sale **¡Pago aprobado!** con el monto, la empresa y el saldo. No pide huella otra vez: ya la pidió al abrir la app.
+4. Para el transbordo, paga después en la otra empresa antes de que pasen 2 horas: se descuentan S/ 0.50.
+
+Cómo funciona por dentro: el validador del bus de esa empresa emite un desafío de un solo uso, el celular lo firma con su llave guardada en el hardware del teléfono y la API cobra. En esta versión el desafío viaja por internet en lugar de por NFC, así se puede presentar con un solo celular o con el emulador. El módulo **reader** sigue en el repositorio para quien quiera probar el cobro con dos celulares reales.
 
 ## Pasaje de emergencia
 
@@ -107,7 +106,7 @@ Tarjetas que acepta la pasarela local (cualquier nombre, fecha futura como `12/3
 | `5555 5555 5555 4444` | Mastercard, cobro aprobado |
 | `4000 0000 0000 0002` | Visa, cobro rechazado |
 
-Para mostrarlo: entra como `rosa@moviwallet.test`, vincula la Visa y cobra pasajes con el lector hasta que el saldo llegue a S/ 0. El siguiente viaje sale como **pasaje de emergencia** en el lector, y en la app aparece la deuda con su fecha de cobro. El panel la muestra en **Resumen y reportes**.
+Para mostrarlo: entra como `rosa@moviwallet.test`, vincula la Visa y paga pasajes hasta que el saldo llegue a S/ 0. El siguiente viaje sale como **pasaje de emergencia**, y en la app aparece la deuda con su fecha de cobro. El panel la muestra en **Resumen y reportes**.
 
 ## Códigos por correo
 

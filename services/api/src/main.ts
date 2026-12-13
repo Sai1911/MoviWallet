@@ -41,6 +41,8 @@ class ApiController {
  @Post('credentials') async credential(@Headers('authorization') h:string,@Body() b:unknown){return this.s.credential(await this.s.actor(h,['USER']),b)}
  @Post('credentials/:id/revoke') async revoke(@Headers('authorization') h:string,@Param('id') id:string){return this.s.revoke(await this.s.actor(h,['USER','ADMIN']),id)}
  @Post('reader/challenges') async challenge(@Headers('authorization') h:string){return this.s.challenge(await this.s.actor(h,['READER']))}
+ @Post('pay/challenge') async payChallenge(@Headers('authorization') h:string,@Body() b:unknown){return this.s.payChallenge(await this.s.actor(h,['USER']),b)}
+ @Post('pay') async pay(@Headers('authorization') h:string,@Headers('idempotency-key') k:string,@Body() b:unknown){return this.s.pay(await this.s.actor(h,['USER']),k,b)}
  @Post('taps') async tap(@Headers('authorization') h:string,@Headers('idempotency-key') k:string,@Body() b:unknown){return this.s.tap(await this.s.actor(h,['READER']),k,b)}
  @Get('admin/registry') async registry(@Headers('authorization') h:string){await this.s.actor(h,['ADMIN']);const q=async(t:string)=>(await this.s.db.query('SELECT * FROM '+t+' ORDER BY dni')).rows;return {identidad:await q('padron_identidad'),estudiantes:await q('padron_estudiantes'),pnp:await q('padron_pnp'),conadis:await q('padron_conadis')}}
  @Post('cards') async card(@Headers('authorization') h:string,@Body() b:unknown){const a=await this.s.actor(h,['USER']);return linkCard(this.s.db,a.id,b)}

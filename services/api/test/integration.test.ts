@@ -212,3 +212,15 @@ test('Recarga con tarjeta vinculada: monto libre, rechazo sin tocar el saldo',as
  assert.equal((await request('/wallet',u.token)).body.wallet.balance,750);
  assert.equal((await request('/topups',u.token,{amount:50},randomUUID())).code,400);
 });
+
+test('Pago desde el celular: firma con la llave del pasajero, sin lector',async()=>{
+ const u=await readyDirect(),other=await readyDirect();
+ await request('/topups',u.token,{amount:1000},randomUUID());
+ assert.equal((await request('/pay/challenge',u.token,{operator:'C'})).code,400);
+ const c=await request('/pay/challenge',u.token,{operator:'A'});assert.equal(c.code,201);assert.equal(c.body.operator,'A');
+ const body={challengeId:c.body.id,credentialId:u.credential,signature:sign('sha256',Buffer.from(c.body.payload),u.keys.privateKey).toString('base64')};
+ assert.equal((await request('/pay',other.token,{...body,credentialId:other.credential},randomUUID())).code,403);
+ const paid=await request('/pay',u.token,body,randomUUID());assert.equal(paid.body.status,'APPROVED');assert.equal(paid.body.entry.operator_id,'A');
+ assert.equal((await request('/pay',u.token,body,randomUUID())).code,409);
+ assert.ok((await request('/wallet',u.token)).body.wallet.balance<1000);
+});

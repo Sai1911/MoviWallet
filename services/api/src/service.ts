@@ -107,6 +107,15 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
    const repaid=await repayFromTopup(c,w,balance,profile);return this.saveOperation(c,a.id,key,fp,{status:'APPROVED',entry,repaid:repaid.paid,balance:repaid.balance});});
   if(b.scenario==='TIMEOUT'&&fresh)fail(504,'Respuesta simulada perdida. Reintenta con la misma clave para consultar el resultado.');return result;
  }
+ /** Validador del bus de una empresa: la cuenta de lector de ese operador. */
+ async validator(operator:string):Promise<Actor>{const op=z.enum(['A','B']).parse(operator);const r=(await this.db.query("SELECT id,email,name,role,operator_id FROM users WHERE role='READER' AND operator_id=$1 ORDER BY created_at LIMIT 1",[op])).rows[0];if(!r)fail(503,'La empresa '+op+' no tiene validador disponible');return r}
+ /** Pago desde el celular: el validador del bus emite el desafío y el pasajero lo firma con su llave protegida por huella o PIN. */
+ async payChallenge(a:Actor,raw:unknown){const b=z.object({operator:z.enum(['A','B'])}).strict().parse(raw);if(!(await this.db.query('SELECT 1 FROM credentials WHERE user_id=$1 AND NOT revoked',[a.id])).rowCount)fail(409,'Primero vincula este celular');return this.challenge(await this.validator(b.operator))}
+ async pay(a:Actor,key:string,raw:unknown){const b=z.object({challengeId:uuid,credentialId:uuid,signature:z.string().min(40).max(300)}).strict().parse(raw);
+  const cred=(await this.db.query('SELECT user_id FROM credentials WHERE id=$1',[b.credentialId])).rows[0];if(!cred||cred.user_id!==a.id)fail(403,'Credencial inválida');
+  const ch=(await this.db.query('SELECT reader_id FROM challenges WHERE id=$1',[b.challengeId])).rows[0];if(!ch)fail(403,'Desafío inválido');
+  const reader=(await this.db.query('SELECT id,email,name,role,operator_id FROM users WHERE id=$1',[ch.reader_id])).rows[0];
+  return this.tap(reader,key,b)}
  async tap(reader:Actor,key:string,raw:unknown){requestKey.parse(key);const b=z.object({challengeId:uuid,credentialId:uuid,signature:z.string().min(40).max(300)}).strict().parse(raw);
   // El reintento exacto devuelve el resultado confirmado; los cobros nuevos validan firma, vigencia y revocación.
   return this.transaction(async c=>{const cred0=(await c.query('SELECT user_id FROM credentials WHERE id=$1',[b.credentialId])).rows[0];if(!cred0)fail(403,'Credencial inválida');

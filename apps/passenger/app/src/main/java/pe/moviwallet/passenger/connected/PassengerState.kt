@@ -62,6 +62,11 @@ class PassengerState {
     var passSent by mutableStateOf(false)
     var largeText by mutableStateOf(false)
     /** Verificación de identidad en curso y su resultado (respuesta de /applications). */
+    /** La billetera está bloqueada hasta confirmar con huella, rostro o el PIN del celular. */
+    var locked by mutableStateOf(false)
+    /** Pago del pasaje: se está enviando y su resultado (respuesta de /pay). */
+    var paying by mutableStateOf(false)
+    var payResult by mutableStateOf<JSONObject?>(null)
     var verifying by mutableStateOf(false)
     var verifyResult by mutableStateOf<JSONObject?>(null)
 
@@ -93,8 +98,10 @@ interface PassengerActions {
     fun retryPending()
     fun transferReviewed()
     fun bind()
-    fun unlock()
-    fun passFinished()
+    /** Paga el pasaje en el bus de la empresa A o B. */
+    fun pay(operator: String)
+    /** Desbloquea la billetera con huella, rostro o PIN. */
+    fun unlockApp()
     fun revoke()
     fun submitApplication(kind: String, reference: String, evidence: String, onSent: () -> Unit)
     /** Foto del DNI (face=false) o selfie (face=true), con la cámara o desde la galería. */

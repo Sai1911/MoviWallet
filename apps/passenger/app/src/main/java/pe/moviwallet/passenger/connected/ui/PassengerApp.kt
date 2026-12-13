@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AddCard
 import androidx.compose.material.icons.filled.Contactless
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -59,7 +61,11 @@ fun PassengerApp(state: PassengerState, actions: PassengerActions) {
                     if (state.dialog != Dialogs.RESET && state.dialog != Dialogs.HELP) state.dialog = Dialogs.NONE
                 }
             }
-            if (state.signedIn) SignedIn(state, actions) else LoginScreen(state, actions)
+            when {
+                !state.signedIn -> LoginScreen(state, actions)
+                state.locked -> LockScreen(state, actions)
+                else -> SignedIn(state, actions)
+            }
             PassengerDialogs(state, actions)
         }
     }
@@ -208,6 +214,28 @@ private fun TopBar(state: PassengerState, actions: PassengerActions) {
         }
         FilledTonalIconButton(onClick = actions::refresh, enabled = !state.busy, modifier = Modifier.size(52.dp)) {
             Icon(Icons.Filled.Refresh, contentDescription = "Actualizar saldo")
+        }
+    }
+}
+
+/** Billetera bloqueada: nada se ve ni se usa hasta confirmar con huella, rostro o PIN. */
+@Composable
+private fun LockScreen(state: PassengerState, actions: PassengerActions) {
+    Column(
+        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Movi.Navy, Movi.BlueDark))).padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+    ) {
+        Mascot(MoviMood.IDLE, 96.dp)
+        Spacer(Modifier.height(16.dp))
+        Text("MoviWallet está bloqueada", style = MaterialTheme.typography.headlineSmall, color = Color.White,
+            modifier = Modifier.semantics { heading() })
+        Spacer(Modifier.height(8.dp))
+        Text("Desbloquéala con tu huella, tu rostro o el PIN de tu celular.", style = MaterialTheme.typography.bodyLarge,
+            color = Color.White.copy(alpha = 0.9f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.height(28.dp))
+        BigButton("Desbloquear", onClick = actions::unlockApp, icon = Icons.Filled.Fingerprint, container = Color.White, content = Movi.BlueDark)
+        TextButton(onClick = { state.dialog = Dialogs.LOGOUT }, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Entrar con otra cuenta", color = Color.White)
         }
     }
 }

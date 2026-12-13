@@ -52,25 +52,11 @@ fun TravelScreen(state: PassengerState, actions: PassengerActions) {
     }
 }
 
-/** Tarjeta principal: guía paso a paso hasta poder pagar acercando el celular. */
+/** Tarjeta principal: guía hasta poder pagar y, ya listo, el pago con NFC en un toque. */
 @Composable
 private fun PassCard(state: PassengerState, actions: PassengerActions) {
-    val now by produceState(ConnectedActivity.elapsed(), state.passUntil) {
-        while (true) {
-            value = ConnectedActivity.elapsed()
-            // El lector cerró el pase al recibir la firma: el pago se envió.
-            if (state.passUntil > 0 && PassGate.until == 0L && PassGate.lastResult.startsWith("Firma")) {
-                actions.passFinished(); delay(1500); actions.refresh(); break
-            }
-            if (state.passUntil in 1..value) { state.passUntil = 0L; state.say("El tiempo para pagar terminó. Autoriza de nuevo cuando estés frente al lector.") }
-            delay(250)
-        }
-    }
-    val open = state.passUntil > now
-    Surface(
-        shape = RoundedCornerShape(28.dp), color = Color.Transparent,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    val result = state.payResult
+    Surface(shape = RoundedCornerShape(28.dp), color = Color.Transparent, modifier = Modifier.fillMaxWidth()) {
         Column(
             Modifier.background(Brush.linearGradient(listOf(Movi.Navy, Movi.BlueDark, Movi.Blue)), RoundedCornerShape(28.dp)).padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -78,42 +64,87 @@ private fun PassCard(state: PassengerState, actions: PassengerActions) {
             when {
                 !state.identityApproved -> {
                     PassIcon(Icons.Filled.Lock, pulse = false)
-                    Headline("Activa tu pase en 3 pasos")
-                    Steps(listOf("Confirma tu identidad con tu DNI" to false, "Vincula este celular" to false, "Confirma con tu huella y acerca el celular" to false))
+                    Headline("Activa tu pase en 2 pasos")
+                    Steps(listOf("Confirma tu identidad con tu DNI" to false, "Vincula este celular" to false))
                     BigButton("Confirmar mi identidad", onClick = { state.page = pe.moviwallet.passenger.connected.Page.IDENTITY }, container = Color.White, content = Movi.BlueDark)
                 }
                 state.credential.isBlank() -> {
                     PassIcon(Icons.Filled.PhonelinkRing, pulse = false)
                     Headline("Vincula este celular")
-                    Steps(listOf("Identidad confirmada" to true, "Vincula este celular" to false, "Confirma con tu huella y acerca el celular" to false))
+                    Steps(listOf("Identidad confirmada" to true, "Vincula este celular" to false))
                     BigButton("Vincular este dispositivo", onClick = actions::bind, enabled = !state.busy, container = Color.White, content = Movi.BlueDark)
                 }
-                open -> {
-                    val seconds = ((state.passUntil - now) / 1000).toInt() + 1
+                state.paying -> {
                     PassIcon(Icons.Filled.Contactless, pulse = true)
-                    Headline("Acerca tu celular al lector")
-                    Text("Tienes $seconds segundos", color = Color.White, style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite; contentDescription = "Tienes $seconds segundos para pagar" })
-                    LinearProgressIndicator(
-                        progress = { ((state.passUntil - now) / 30000f).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth().height(10.dp), color = Movi.Mint, trackColor = Color.White.copy(alpha = 0.25f)
-                    )
-                    Body("Mantén esta pantalla abierta hasta que el lector confirme.")
+                    Text("Pagando con NFC…", color = Color.White, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
+                        modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite })
+                    Body("Mantén tu celular cerca del validador del bus.")
+                    LinearProgressIndicator(Modifier.fillMaxWidth().height(8.dp), color = Movi.Mint, trackColor = Color.White.copy(alpha = 0.25f))
                 }
-                state.passSent -> {
-                    PassIcon(Icons.Filled.CheckCircle, pulse = false, tint = Movi.Mint)
-                    Headline("¡Pago enviado!")
-                    Body("Tu saldo se actualizará en unos segundos.")
-                    BigButton("Pagar otro pasaje", onClick = actions::unlock, enabled = !state.busy, icon = Icons.Filled.Fingerprint, container = Color.White, content = Movi.BlueDark)
-                }
+                result != null -> PayResult(state, result)
                 else -> {
                     PassIcon(Icons.Filled.Contactless, pulse = false)
-                    Headline("Listo para viajar")
-                    Body("Toca el botón, confirma con tu huella o tu rostro y acerca el celular al lector.")
+                    Headline("Pagar con NFC")
+                    Body("Elige la empresa del bus al que subes. Se cobra al instante.")
                     emergencyHint(state)?.let { Body(it) }
-                    BigButton("Pagar mi pasaje", onClick = actions::unlock, enabled = !state.busy, icon = Icons.Filled.Fingerprint, container = Color.White, content = Movi.BlueDark)
+                    val p = state.wallet?.optJSONObject("pricing")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OperatorButton("A", p?.optInt("a"), Icons.Filled.Train, Modifier.weight(1f), !state.busy) { actions.pay("A") }
+                        OperatorButton("B", p?.optInt("b"), Icons.Filled.DirectionsBus, Modifier.weight(1f), !state.busy) { actions.pay("B") }
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OperatorButton(op: String, fare: Int?, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(20.dp), color = Color.White,
+        modifier = modifier.heightIn(min = 112.dp).semantics { contentDescription = "Pagar en Empresa $op" + (fare?.let { ", tarifa " + Texts.money(it) } ?: "") }
+    ) {
+        Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(icon, contentDescription = null, tint = Movi.BlueDark, modifier = Modifier.size(32.dp))
+            Spacer(Modifier.height(6.dp))
+            Text("Empresa $op", style = MaterialTheme.typography.titleMedium, color = Movi.Ink)
+            if (fare != null) Text(Texts.money(fare), style = MaterialTheme.typography.bodyLarge, color = Movi.InkMuted)
+        }
+    }
+}
+
+@Composable
+private fun PayResult(state: PassengerState, r: org.json.JSONObject) {
+    val op = r.optString("operator")
+    when (r.optString("status")) {
+        "APPROVED" -> {
+            val e = r.optJSONObject("entry")
+            PassIcon(Icons.Filled.CheckCircle, pulse = false, tint = Movi.Mint)
+            Headline("¡Pago aprobado!")
+            Text(Texts.money(e?.optInt("amount") ?: 0), color = Color.White, style = MaterialTheme.typography.displaySmall)
+            Body("Empresa $op · Saldo: ${Texts.money(e?.optInt("balance_after") ?: (state.balance ?: 0))}")
+            val saved = (e?.optInt("transfer_discount") ?: 0) + (e?.optInt("profile_discount") ?: 0)
+            if (saved > 0) Body("Ahorraste ${Texts.moneyInline(saved)} en este viaje.")
+            if ((e?.optInt("advance") ?: 0) > 0) Body("Usamos ${Texts.moneyInline(e!!.optInt("advance"))} de tu pasaje de emergencia.")
+            BigButton("Listo", onClick = { state.payResult = null }, container = Color.White, content = Movi.BlueDark)
+        }
+        "REPEATED" -> {
+            PassIcon(Icons.Filled.CheckCircle, pulse = false)
+            Headline("Este viaje ya se cobró")
+            Body("Acabas de pagar en la Empresa $op. No se cobró dos veces.")
+            BigButton("Entendido", onClick = { state.payResult = null }, container = Color.White, content = Movi.BlueDark)
+        }
+        "INSUFFICIENT" -> {
+            PassIcon(Icons.Filled.Lock, pulse = false, tint = Movi.Sun)
+            Headline("Saldo insuficiente")
+            Body("Necesitas ${Texts.moneyInline(r.optInt("required"))} y tienes ${Texts.moneyInline(r.optInt("balance"))}. No se cobró nada.")
+            BigButton("Recargar saldo", onClick = { state.payResult = null; state.tab = PassengerTab.TOPUP }, container = Color.White, content = Movi.BlueDark)
+            TextButton(onClick = { state.payResult = null }) { Text("Volver", color = Color.White) }
+        }
+        else -> {
+            Headline("No se pudo cobrar")
+            Body("No se cobró nada. Inténtalo otra vez.")
+            BigButton("Volver", onClick = { state.payResult = null }, container = Color.White, content = Movi.BlueDark)
         }
     }
 }
@@ -186,23 +217,9 @@ private fun TransferWindow(state: PassengerState) {
 private fun Fares(state: PassengerState) {
     val p = state.wallet?.optJSONObject("pricing") ?: return
     Panel {
-        SectionTitle("Tarifas de hoy")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Fare(Icons.Filled.Train, "Empresa A", Texts.money(p.optInt("a")), Color(0xFF6B3FD6), Modifier.weight(1f))
-            Fare(Icons.Filled.DirectionsBus, "Empresa B", Texts.money(p.optInt("b")), Color(0xFF00788A), Modifier.weight(1f))
-        }
+        SectionTitle("Descuentos")
         MenuRow(Icons.Filled.SwapHoriz, "Transbordo", "Al cambiar de empresa antes de 2 horas, ahorras S/ 0.50 una vez.", Movi.SuccessInk)
         MenuRow(Icons.Filled.School, "Medio pasaje",
             "Universitarios e institutos: de ${p.optInt("start_hour")}:00 a ${p.optInt("end_hour")}:00. Escolares: todo el día.", Color(0xFFB45309))
-    }
-}
-
-@Composable
-private fun Fare(icon: androidx.compose.ui.graphics.vector.ImageVector, name: String, price: String, tint: Color, modifier: Modifier) {
-    Column(modifier.background(tint.copy(alpha = 0.10f), RoundedCornerShape(18.dp)).padding(14.dp).semantics(mergeDescendants = true) {}) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(28.dp))
-        Spacer(Modifier.height(6.dp))
-        Text(name, style = MaterialTheme.typography.bodyLarge, color = Movi.Ink)
-        Text(price, style = MaterialTheme.typography.headlineSmall, color = Movi.Ink)
     }
 }

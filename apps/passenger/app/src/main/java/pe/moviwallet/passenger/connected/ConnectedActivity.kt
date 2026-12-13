@@ -48,6 +48,7 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         shotUri?.let { outState.putString("shot", it.toString()) }
+        outState.putBoolean("locked", state.locked)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,8 +64,20 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         pendingKey = saved.optString("pendingKey")
         state.accountEmail = saved.optString("email")
         state.largeText = prefs.getBoolean("large_text", false)
+        // Bloqueo de la billetera: al abrir la app se pide huella, rostro o PIN (si el celular tiene uno).
+        val skipLock = packageName.endsWith(".qa") && intent.getBooleanExtra(SKIP_LOCK, false)
+        state.locked = savedInstanceState?.getBoolean("locked") ?: (state.token.isNotBlank() && !skipLock && lockAvailable())
         setContent { PassengerApp(state, this) }
-        if (state.token.isNotBlank()) refresh()
+        if (state.token.isNotBlank()) { if (state.locked) unlockApp() else refresh() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Vuelve a bloquearse si estuvo más de un minuto en segundo plano.
+        if (stoppedAt > 0 && elapsed() - stoppedAt > 60_000 && state.signedIn && lockAvailable() && !intent.getBooleanExtra(SKIP_LOCK, false)) {
+            state.locked = true; unlockApp()
+        }
+        stoppedAt = 0L
     }
 
     override fun onResume() {
@@ -77,8 +90,11 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         NfcAdapter.getDefaultAdapter(this)?.let { runCatching { CardEmulation.getInstance(it).unsetPreferredService(this) } }
     }
 
+    private var stoppedAt = 0L
+
     override fun onStop() {
         super.onStop()
+        stoppedAt = elapsed()
         PassGate.close()
         state.passUntil = 0L
     }
@@ -159,6 +175,7 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
     override fun refresh() = task {
         state.wallet = api("/wallet")
         val ids = state.wallet!!.getJSONArray("credentials")
+        if (state.credential.isNotBlank() && !PassKeys.exists()) { state.credential = ""; save() }
         if (state.credential.isNotBlank() && (0 until ids.length()).none { val item = ids.getJSONObject(it); item.getString("id") == state.credential && !item.getBoolean("revoked") }) {
             state.credential = ""; PassGate.close(); save()
         }
@@ -177,7 +194,7 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         }
         if (state.accountEmail != normalized) state.credential = ""
         state.accountEmail = normalized
-        state.token = result.getString("token")
+        state.token = result.getString("token"); state.locked = false
         save()
         state.tab = PassengerTab.HOME
         state.wallet = api("/wallet")
@@ -224,24 +241,9 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         if (android.os.Build.VERSION.SDK_INT >= 30) BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
         else BiometricManager.Authenticators.BIOMETRIC_STRONG
 
-    private fun lockReady(): Boolean {
-        if (BiometricManager.from(this).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS) return true
-        state.say("Para proteger tus pagos, registra una huella o un bloqueo de pantalla (PIN o patrón). Te llevamos a los ajustes.", Tone.ERROR, MoviMood.WORRIED)
-        val enroll = if (android.os.Build.VERSION.SDK_INT >= 30)
-            android.content.Intent(android.provider.Settings.ACTION_BIOMETRIC_ENROLL).putExtra(android.provider.Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED, authenticators)
-        else android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)
-        runCatching { startActivity(enroll) }.onFailure { runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) } }
-        return false
-    }
-
-    override fun bind() {
-        if (!lockReady()) return
-        bindNow()
-    }
-
-    private fun bindNow() = task {
+    override fun bind() = task {
         val publicKey = runCatching { PassKeys.publicKey() }.getOrElse {
-            error("No pudimos proteger este celular. Revisa que tengas una huella o un bloqueo de pantalla y vuelve a intentarlo.")
+            error("No pudimos preparar este celular para pagar. Inténtalo otra vez.")
         }
         val r = api("/credentials", JSONObject().put("publicKey", publicKey))
         state.credential = r.getString("id"); save()
@@ -249,39 +251,42 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         state.say("¡Listo! Este celular ya puede pagar tus pasajes.", Tone.SUCCESS, MoviMood.HAPPY)
     }
 
-    override fun unlock() {
-        when {
-            state.credential.isBlank() -> { state.say("Primero vincula este celular.", Tone.INFO); return }
-            NfcAdapter.getDefaultAdapter(this)?.isEnabled != true -> { state.say("Activa NFC en los ajustes de tu celular para pagar acercándolo al lector.", Tone.ERROR, MoviMood.WORRIED); return }
-            !lockReady() -> return
+    /**
+     * Paga el pasaje: el validador del bus emite un desafío, este celular lo firma con su llave
+     * (en el hardware) y la API cobra. La pantalla muestra el pago con NFC mientras tanto.
+     */
+    override fun pay(operator: String) {
+        if (state.credential.isBlank()) { state.say("Primero vincula este celular.", Tone.INFO); return }
+        state.payResult = null
+        task {
+            state.paying = true
+            val started = elapsed()
+            try {
+                val c = api("/pay/challenge", JSONObject().put("operator", operator))
+                val signature = android.util.Base64.encodeToString(PassKeys.sign(c.getString("payload")), android.util.Base64.NO_WRAP)
+                val r = api("/pay", JSONObject().put("challengeId", c.getString("id")).put("credentialId", state.credential).put("signature", signature), UUID.randomUUID().toString())
+                state.wallet = api("/wallet")
+                kotlinx.coroutines.delay((1800 - (elapsed() - started)).coerceAtLeast(0))
+                state.payResult = r.put("operator", operator)
+                state.mood = if (r.optString("status") == "APPROVED") MoviMood.HAPPY else MoviMood.WORRIED
+            } finally { state.paying = false }
         }
-        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                PassGate.open(state.credential)
-                state.passSent = false
-                state.passUntil = PassGate.until
-                state.say("Acerca tu celular al lector", Tone.INFO, MoviMood.WAITING)
-            }
-            override fun onAuthenticationError(code: Int, error: CharSequence) {
-                PassGate.close(); state.passUntil = 0L
-                val cancelled = code in setOf(BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_NEGATIVE_BUTTON, BiometricPrompt.ERROR_CANCELED)
-                state.say(if (cancelled) "Pago cancelado. Tu saldo no cambió." else error.toString(), if (cancelled) Tone.INFO else Tone.ERROR, MoviMood.WORRIED)
-            }
-        })
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Confirma que eres tú")
-            .setSubtitle("Usa tu huella, tu rostro o el bloqueo de tu celular para pagar el pasaje")
-            .setAllowedAuthenticators(authenticators)
-        // Con PIN/patrón permitido, Android pone su propio botón; el «Cancelar» solo va con biometría sola.
-        if (authenticators and BiometricManager.Authenticators.DEVICE_CREDENTIAL == 0) info.setNegativeButtonText("Cancelar")
-        prompt.authenticate(info.build())
     }
 
-    /** Llamado por la pantalla de viaje cuando el lector recibió la firma. */
-    override fun passFinished() {
-        state.passUntil = 0L
-        state.passSent = true
-        state.say("¡Pago enviado al lector! Buen viaje.", Tone.SUCCESS, MoviMood.HAPPY)
+    /** ¿El celular tiene huella, rostro o PIN para proteger la billetera? */
+    private fun lockAvailable() = BiometricManager.from(this).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+
+    override fun unlockApp() {
+        if (!lockAvailable()) { state.locked = false; return }
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { state.locked = false; refresh() }
+        })
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Desbloquea MoviWallet")
+            .setSubtitle("Usa tu huella, tu rostro o el PIN de tu celular")
+            .setAllowedAuthenticators(authenticators)
+        if (authenticators and BiometricManager.Authenticators.DEVICE_CREDENTIAL == 0) info.setNegativeButtonText("Cancelar")
+        prompt.authenticate(info.build())
     }
 
     override fun revoke() = task {
@@ -384,6 +389,8 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
             runCatching { text.trim().replace(',', '.').toBigDecimal().movePointRight(2).intValueExact() }.getOrDefault(0)
 
         fun elapsed() = SystemClock.elapsedRealtime()
+        /** Solo en la versión de pruebas (.qa): abre sin bloqueo para las pruebas automáticas. */
+        const val SKIP_LOCK = "skip_lock"
     }
 }
 
