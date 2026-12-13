@@ -163,7 +163,8 @@ class MainActivity:ComponentActivity(),NfcAdapter.ReaderCallback {
             if(message.isNotBlank())Surface(color=Color(0xFFE8EEFF),shape=RoundedCornerShape(16.dp),modifier=Modifier.fillMaxWidth()){
                 Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically){
                     Icon(Icons.Filled.Info,null,tint=Brand);Spacer(Modifier.width(10.dp))
-                    Text(message,style=MaterialTheme.typography.bodyLarge,color=Color(0xFF1739B8),modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
+                    Text(message,style=MaterialTheme.typography.bodyLarge,color=Color(0xFF1739B8),modifier=Modifier.weight(1f).semantics{liveRegion=LiveRegionMode.Polite})
+                    IconButton(onClick={message=""}){Icon(Icons.Filled.Close,contentDescription="Cerrar aviso",tint=Brand)}
                 }
             }
             if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -190,7 +191,7 @@ class MainActivity:ComponentActivity(),NfcAdapter.ReaderCallback {
                         Text(if(waiting)"Acerque su celular" else "Listo para cobrar",style=MaterialTheme.typography.headlineMedium,color=Color.White,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center,modifier=Modifier.semantics{liveRegion=LiveRegionMode.Polite})
                         Text(if(waiting)"El pasajero confirma con su huella y acerca el teléfono." else "Toca el botón cuando llegue un pasajero.",style=MaterialTheme.typography.bodyLarge,color=Color.White,textAlign=TextAlign.Center)
                         if(!waiting)Big("Cobrar pasaje",Icons.Filled.Contactless,enabled=!busy&&pending==null,container=Color.White,content=Brand){task{
-                            check(NfcAdapter.getDefaultAdapter(this@MainActivity)?.isEnabled==true){"Activa NFC en este teléfono"}
+                            check(NfcAdapter.getDefaultAdapter(this@MainActivity)?.isEnabled==true){"Activa NFC en los ajustes de este teléfono para cobrar."}
                             outcome=null
                             challenge=api("/reader/challenges",JSONObject());message=""
                         }}
