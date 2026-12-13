@@ -142,8 +142,11 @@ private fun PayResult(state: PassengerState, r: org.json.JSONObject) {
             Headline("Saldo insuficiente")
             Body("Necesitas ${Texts.moneyInline(r.optInt("required"))} y tienes ${Texts.moneyInline(r.optInt("balance"))}. No se cobró nada." +
                 if (r.optBoolean("offline")) " Sin conexión solo puedes usar tu saldo." else "")
-            BigButton("Recargar saldo", onClick = { state.payResult = null; state.tab = PassengerTab.TOPUP }, container = Color.White, content = Movi.BlueDark)
-            TextButton(onClick = { state.payResult = null }) { Text("Volver", color = Color.White) }
+            if (r.optBoolean("offline")) BigButton("Entendido", onClick = { state.payResult = null }, container = Color.White, content = Movi.BlueDark)
+            else {
+                BigButton("Recargar saldo", onClick = { state.payResult = null; state.tab = PassengerTab.TOPUP }, container = Color.White, content = Movi.BlueDark)
+                TextButton(onClick = { state.payResult = null }) { Text("Volver", color = Color.White) }
+            }
         }
         else -> {
             Headline("No se pudo cobrar")

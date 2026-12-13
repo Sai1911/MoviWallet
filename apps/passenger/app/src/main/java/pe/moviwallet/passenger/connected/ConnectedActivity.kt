@@ -134,13 +134,17 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         queue.forEach { t -> tickets.put(JSONObject().put("id", t.getString("id")).put("credentialId", t.getString("credentialId"))
             .put("operator", t.getString("operator")).put("at", t.getLong("at")).put("signature", t.getString("signature"))) }
         val r = api("/pay/offline", JSONObject().put("tickets", tickets))
-        val done = (0 until r.getJSONArray("results").length()).map { r.getJSONArray("results").getJSONObject(it).getString("id") }.toSet()
+        val results = r.getJSONArray("results").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        val done = results.map { it.getString("id") }.toSet()
+        val charged = results.count { it.optString("status") == "APPROVED" }
+        val skipped = done.size - charged
         state.offlineQueue = state.offlineQueue.filterNot { it.getString("id") in done }
         save()
         state.wallet = api("/wallet")
-        val n = done.size
-        state.say(if (n == 1) "Registramos tu viaje sin conexión. Tu saldo ya está al día." else "Registramos $n viajes sin conexión. Tu saldo ya está al día.", Tone.SUCCESS, MoviMood.HAPPY)
-        return n
+        val first = when (charged) { 0 -> "No había viajes nuevos por cobrar."; 1 -> "Registramos tu viaje sin conexión."; else -> "Registramos $charged viajes sin conexión." }
+        val extra = when (skipped) { 0 -> ""; 1 -> " 1 era repetido y no se cobró."; else -> " $skipped eran repetidos y no se cobraron." }
+        state.say("$first$extra Tu saldo ya está al día.", Tone.SUCCESS, MoviMood.HAPPY)
+        return done.size
     }
 
     /** Pago sin conexión: firma el viaje en el celular y lo descuenta del último saldo confirmado. */
@@ -153,7 +157,18 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
             state.payResult = JSONObject().put("status", "INSUFFICIENT").put("required", fare).put("balance", available).put("operator", operator).put("offline", true)
             return
         }
-        val id = UUID.randomUUID().toString(); val at = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        // Misma regla que el servidor: dos cobros en la misma empresa en menos de 30 s son el mismo viaje.
+        val w = state.wallet?.optJSONObject("wallet")
+        val lastQueued = state.offlineQueue.lastOrNull()
+        val (lastOp, lastAt) = if (lastQueued != null) lastQueued.optString("operator") to lastQueued.optLong("at")
+            else (w?.optString("last_operator") ?: "") to (w?.optString("last_tap")?.takeIf { it.isNotBlank() && it != "null" }
+                ?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L)
+        if (lastOp == operator && kotlin.math.abs(now - lastAt) < 30_000) {
+            state.payResult = JSONObject().put("status", "REPEATED").put("operator", operator).put("offline", true)
+            return
+        }
+        val id = UUID.randomUUID().toString(); val at = now
         val signature = android.util.Base64.encodeToString(PassKeys.sign("MW-OFF|$id|${state.credential}|$operator|$at"), android.util.Base64.NO_WRAP)
         state.offlineQueue = state.offlineQueue + JSONObject().put("id", id).put("credentialId", state.credential).put("operator", operator)
             .put("at", at).put("signature", signature).put("amount", fare)

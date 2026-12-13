@@ -54,7 +54,8 @@ fun EmergencyHomeCard(state: PassengerState, actions: PassengerActions) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Shield, contentDescription = null, tint = Movi.SuccessInk)
                 Spacer(Modifier.width(10.dp))
-                Text("Pasaje de emergencia activo: hasta ${Texts.moneyInline(advance.optInt("available"))} si te falta saldo.",
+                Text(if (state.offline) "Sin conexión solo se usa tu saldo. El pasaje de emergencia vuelve con internet."
+                    else "Pasaje de emergencia activo: hasta ${Texts.moneyInline(advance.optInt("available"))} si te falta saldo.",
                     style = MaterialTheme.typography.bodyLarge, color = Movi.SuccessInk)
             }
         }
@@ -102,7 +103,7 @@ fun EmergencySection(state: PassengerState, actions: PassengerActions) {
 /** Línea para la pantalla Viajar cuando el adelanto está disponible. */
 fun emergencyHint(state: PassengerState): String? {
     val a = state.advance ?: return null
-    if (state.card == null || a.optBoolean("blocked") || a.optInt("available") <= 0) return null
+    if (state.offline || state.card == null || a.optBoolean("blocked") || a.optInt("available") <= 0) return null
     return "Si tu saldo no alcanza, usamos tu pasaje de emergencia (hasta ${Texts.moneyInline(a.optInt("available"))})."
 }
 
