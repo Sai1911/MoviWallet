@@ -76,15 +76,15 @@ private fun PassCard(state: PassengerState, actions: PassengerActions) {
                 }
                 state.paying -> {
                     PassIcon(Icons.Filled.Contactless, pulse = true)
-                    Text("Pagando con NFC…", color = Color.White, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
+                    Text("Acerca tu celular…", color = Color.White, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
                         modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite })
-                    Body("Mantén tu celular cerca del validador del bus.")
+                    Body("Mantenlo cerca del validador del bus hasta que termine.")
                     LinearProgressIndicator(Modifier.fillMaxWidth().height(8.dp), color = Movi.Mint, trackColor = Color.White.copy(alpha = 0.25f))
                 }
                 result != null -> PayResult(state, result)
                 else -> {
                     PassIcon(Icons.Filled.Contactless, pulse = false)
-                    Headline("Pagar con NFC")
+                    Headline("Acerca tu celular para pagar")
                     Body("Elige la empresa del bus al que subes. Se cobra al instante.")
                     emergencyHint(state)?.let { Body(it) }
                     val p = state.wallet?.optJSONObject("pricing")
