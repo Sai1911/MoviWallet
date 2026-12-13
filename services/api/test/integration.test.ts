@@ -1,0 +1,114 @@
+import {test,before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {Pool} from 'pg';
+import {spawn,ChildProcess} from 'node:child_process';
+import {generateKeyPairSync,randomUUID,sign} from 'node:crypto';
+const pool=new Pool({connectionString:process.env.DATABASE_URL});
+const schema='movi_test_'+Date.now();let processApi:ChildProcess;let admin='',readerA='',readerB='';let logs='';
+const base='http://127.0.0.1:3002/api/v1';
+async function request(path:string,token='',body?:any,key?:string){const r=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(key?{'Idempotency-Key':key}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});return {code:r.status,body:await r.json() as any}}
+before(async()=>{assert.match(schema,/^movi_test_\d+$/);await pool.query(`CREATE SCHEMA ${schema}`);const url=new URL(process.env.DATABASE_URL!);url.searchParams.set('options','-csearch_path='+schema);processApi=spawn(process.execPath,['dist/main.js'],{env:{...process.env,DATABASE_URL:url.toString(),API_PORT:'3002',SMTP_URL:'',MAIL_FOLDER:schema},stdio:['ignore','pipe','pipe']});processApi.stdout?.on('data',b=>logs+=b);processApi.stderr?.on('data',b=>logs+=b);
+ for(let i=0;i<100;i++){try{if((await request('/health')).code===200)break}catch{}await new Promise(r=>setTimeout(r,100));if(i===99)throw Error(logs)}
+ await pool.query(`UPDATE ${schema}.pricing SET start_hour=0`);
+ const login=async(email:string,password:string)=>{const r=await request('/auth/login','',{email,password});assert.equal(r.code,201,JSON.stringify(r.body));return r.body.token};
+ admin=await login(process.env.ADMIN_EMAIL!,process.env.ADMIN_PASSWORD!);readerA=await login('lector.a@moviwallet.test',process.env.READER_A_PASSWORD!);readerB=await login('lector.b@moviwallet.test',process.env.READER_B_PASSWORD!);
+});
+after(async()=>{processApi?.kill();await new Promise(r=>setTimeout(r,400));await pool.query(`DROP SCHEMA ${schema} CASCADE`);await pool.end()});
+async function user(){const r=await request('/auth/register','',{name:'Persona ficticia',document:'00000000',email:randomUUID()+'@example.test',password:'Laboratorio-Prueba-123'});assert.equal(r.code,201,JSON.stringify(r.body));return r.body as {token:string,user:{id:string,email:string}}}
+async function apply(token:string,kind='IDENTITY'){const r=await request('/applications',token,{kind,documentRef:'DEMO-0001',evidence:'Documento ficticio de prueba automatizada'});assert.equal(r.code,201);return r.body.id as string}
+async function approve(id:string){const r=await request('/admin/applications/'+id+'/review',admin,{status:'APPROVED',reason:'Evidencia ficticia revisada',expiresAt:new Date(Date.now()+86400000).toISOString()});assert.equal(r.code,201,JSON.stringify(r.body))}
+async function ready(){const u=await user();await approve(await apply(u.token));const keys=generateKeyPairSync('ec',{namedCurve:'prime256v1'});const r=await request('/credentials',u.token,{publicKey:keys.publicKey.export({type:'spki',format:'der'}).toString('base64')});assert.equal(r.code,201);return {...u,keys,credential:r.body.id as string}}
+async function topup(token:string,amount=1000,scenario='SUCCESS',key=randomUUID()){return request('/topups',token,{amount,scenario},key)}
+async function prepared(u:Awaited<ReturnType<typeof ready>>,reader=readerA){const c=await request('/reader/challenges',reader,{});assert.equal(c.code,201);return {challengeId:c.body.id,credentialId:u.credential,signature:sign('sha256',Buffer.from(c.body.payload),u.keys.privateKey).toString('base64')}}
+async function tap(u:Awaited<ReturnType<typeof ready>>,reader=readerA){return request('/taps',reader,await prepared(u,reader),randomUUID())}
+test('A01: registro estricto, contraseña y sesión revocable',async()=>{const u=await user();assert.equal((await request('/auth/login','',{email:u.user.email,password:'incorrecta'})).code,401);assert.equal((await request('/wallet','inventado')).code,401);assert.equal((await request('/wallet',u.token)).code,200);await request('/auth/logout',u.token,{});assert.equal((await request('/wallet',u.token)).code,401);assert.equal((await request('/auth/register','',{name:'Ataque',document:'00000000',email:'role@example.test',password:'Laboratorio-Prueba-123',role:'ADMIN'})).code,400)});
+test('A02: usuarios y lectores no acceden al panel ni aprueban perfiles',async()=>{const u=await user();assert.equal((await request('/admin',u.token)).code,403);assert.equal((await request('/admin',readerA)).code,403);assert.equal((await request('/admin/applications/'+randomUUID()+'/review',u.token,{})).code,403)});
+test('Identidad primero; no hay autoasignación de beneficios',async()=>{const u=await user();assert.equal((await request('/applications',u.token,{kind:'PNP',documentRef:'DEMO',evidence:'Evidencia ficticia'})).code,409);const id=await apply(u.token);assert.equal((await request('/wallet',u.token)).body.identityApproved,false);await approve(id);assert.equal((await request('/wallet',u.token)).body.identityApproved,true);assert.equal((await request('/wallet',u.token)).body.verificationProvider,'SIMULATED')});
+test('A03: recarga concurrente con misma clave acredita una sola vez',async()=>{const u=await user(),key=randomUUID();const r=await Promise.all([topup(u.token,1000,'SUCCESS',key),topup(u.token,1000,'SUCCESS',key)]);assert.equal(r[0].body.entry.id,r[1].body.entry.id);assert.equal((await request('/wallet',u.token)).body.wallet.balance,1000);assert.equal((await topup(u.token,500,'SUCCESS',key)).code,409)});
+test('A04: recarga rechazada no acredita',async()=>{const u=await user();assert.equal((await topup(u.token,1000,'REJECTED')).body.status,'REJECTED');assert.equal((await request('/wallet',u.token)).body.entries.length,0)});
+test('A05: respuesta perdida recupera resultado sin segundo abono',async()=>{const u=await user(),key=randomUUID();assert.equal((await topup(u.token,1000,'TIMEOUT',key)).code,504);assert.equal((await topup(u.token,1000,'TIMEOUT',key)).body.status,'APPROVED');assert.equal((await request('/wallet',u.token)).body.wallet.balance,1000)});
+test('A06: viajes A y B dejan S/ 6',async()=>{const u=await ready();await topup(u.token);assert.equal((await tap(u)).body.entry.amount,200);assert.equal((await tap(u,readerB)).body.entry.amount,200);assert.equal((await request('/wallet',u.token)).body.wallet.balance,600)});
+test('A07: universitario necesita aprobación y deja S/ 8.25',async()=>{const u=await ready();const id=await apply(u.token,'UNIVERSITARIO');assert.equal((await request('/wallet',u.token)).body.profile,'NORMAL');await approve(id);await topup(u.token);assert.equal((await tap(u)).body.entry.amount,100);assert.equal((await tap(u,readerB)).body.entry.amount,75);assert.equal((await request('/wallet',u.token)).body.wallet.balance,825)});
+test('A08: ventana vencida a 120 minutos no descuenta',async()=>{const u=await ready();await topup(u.token);await tap(u);await pool.query(`UPDATE ${schema}.wallets SET window_start=now()-interval '120 minutes' WHERE user_id=$1`,[u.user.id]);assert.equal((await tap(u,readerB)).body.entry.amount,250)});
+test('A09: mismo operador y descuento ya utilizado no descuentan',async()=>{const u=await ready();await topup(u.token);await tap(u);await pool.query(`UPDATE ${schema}.wallets SET last_tap=now()-interval '31 seconds' WHERE user_id=$1`,[u.user.id]);assert.equal((await tap(u)).body.entry.transfer_discount,0);await tap(u,readerB);assert.equal((await tap(u)).body.entry.transfer_discount,0)});
+test('A10: saldo insuficiente no genera débito',async()=>{const u=await ready();assert.equal((await tap(u)).body.status,'INSUFFICIENT');assert.equal((await request('/wallet',u.token)).body.entries.length,0)});
+test('A11: dos lectores concurrentes no gastan el mismo saldo',async()=>{const u=await ready();await pool.query(`UPDATE ${schema}.wallets SET balance=200 WHERE user_id=$1`,[u.user.id]);const [a,b]=await Promise.all([tap(u),tap(u,readerB)]);assert.equal([a,b].filter(r=>r.body.status==='APPROVED').length,1);assert.ok((await request('/wallet',u.token)).body.wallet.balance>=0)});
+test('A12: reintento del tap devuelve el mismo comprobante',async()=>{const u=await ready();await topup(u.token);const b=await prepared(u),key=randomUUID();const first=await request('/taps',readerA,b,key);const second=await request('/taps',readerA,b,key);assert.equal(first.body.entry.id,second.body.entry.id);assert.equal((await request('/wallet',u.token)).body.wallet.balance,800)});
+test('A13: firma alterada, lector ajeno y desafío reutilizado rechazados',async()=>{const u=await ready();await topup(u.token);const b=await prepared(u);assert.equal((await request('/taps',readerB,b,randomUUID())).code,403);assert.equal((await request('/taps',readerA,{...b,signature:Buffer.alloc(70).toString('base64')},randomUUID())).code,403);await request('/taps',readerA,b,randomUUID());assert.equal((await request('/taps',readerA,b,randomUUID())).code,409)});
+test('A13: desafío vencido no cobra',async()=>{const u=await ready();const b=await prepared(u);await pool.query(`UPDATE ${schema}.challenges SET expires_at=now()-interval '1 second' WHERE id=$1`,[b.challengeId]);assert.equal((await request('/taps',readerA,b,randomUUID())).code,409)});
+test('A14: revocación impide pagar y otro usuario no revoca',async()=>{const u=await ready(),other=await user();await topup(u.token);assert.equal((await request('/credentials/'+u.credential+'/revoke',other.token,{})).code,403);await request('/credentials/'+u.credential+'/revoke',admin,{});assert.equal((await tap(u)).code,403)});
+test('Beneficio vencido vuelve a normal; revocar identidad impide pagar',async()=>{const u=await ready();const b=await apply(u.token,'CONADIS');await approve(b);assert.equal((await request('/wallet',u.token)).body.profile,'CONADIS');await pool.query(`UPDATE ${schema}.applications SET expires_at=now()-interval '1 second' WHERE id=$1`,[b]);assert.equal((await request('/wallet',u.token)).body.profile,'NORMAL');const id=(await request('/wallet',u.token)).body.applications.find((a:any)=>a.kind==='IDENTITY').id;await request('/admin/applications/'+id+'/review',admin,{status:'REVOKED',reason:'Prueba de revocación'});assert.equal((await tap(u)).code,403)});
+test('PNP aprobado produce pase de importe cero registrado',async()=>{const u=await ready();await approve(await apply(u.token,'PNP'));const r=await tap(u);assert.equal(r.body.status,'APPROVED');assert.equal(r.body.entry.amount,0);assert.equal(r.body.entry.balance_after,0)});
+test('A18: lectura próxima mismo operador sin segundo cobro',async()=>{const u=await ready();await topup(u.token);await tap(u);assert.equal((await tap(u)).body.status,'REPEATED');assert.equal((await request('/wallet',u.token)).body.wallet.balance,800)});
+
+for(const kind of ['ESCOLAR','INSTITUTO']){
+ test(kind+' requiere aprobación, aplica medio pasaje y vuelve a tarifa regular al revocarse',async()=>{
+  const u=await ready();await topup(u.token);
+  const id=await apply(u.token,kind);
+  assert.equal((await request('/wallet',u.token)).body.profile,'NORMAL');
+  await approve(id);
+  assert.equal((await tap(u)).body.entry.amount,100);
+  assert.equal((await tap(u,readerB)).body.entry.amount,75);
+  const review=await request('/admin/applications/'+id+'/review',admin,{status:'REVOKED',reason:'Fin de vigencia de matrícula'});
+  assert.equal(review.code,201);
+  assert.equal((await tap(u)).body.entry.amount,200);
+ });
+}
+test('A19: dos pases CONADIS no consumen saldo ni abren una ventana de pago',async()=>{
+ const u=await ready();await approve(await apply(u.token,'CONADIS'));
+ for(const reader of [readerA,readerB])assert.equal((await tap(u,reader)).body.entry.amount,0);
+ const w=(await request('/wallet',u.token)).body;
+ assert.equal(w.entries.length,2);assert.equal(w.wallet.balance,0);assert.equal(w.wallet.window_start,null);
+});
+test('Transferencia atómica con reintento, saldo insuficiente y destinatario inválido',async()=>{
+ const a=await user(),b=await user();await topup(a.token);
+ const key=randomUUID(),body={amount:700,email:b.user.email};
+ const send=(k:string)=>request('/transfers',a.token,body,k);
+ const [x,y]=await Promise.all([send(key),send(key)]);
+ assert.equal(x.code,201);assert.equal(y.body.entry.id,x.body.entry.id);
+ assert.equal((await send(randomUUID())).code,409);
+ assert.equal((await request('/transfers',a.token,{...body,email:a.user.email},randomUUID())).code,400);
+ const wa=(await request('/wallet',a.token)).body,wb=(await request('/wallet',b.token)).body;
+ assert.equal(wa.wallet.balance,300);assert.equal(wb.wallet.balance,700);
+ assert.equal(wb.entries[0].transfer_id,x.body.entry.transfer_id);assert.equal(wb.entries.length,1);
+});
+test('Correo local, uso único y revocación de sesiones al recuperar',async()=>{
+ const u=await user(),email=u.user.email;
+ const {createHash}=await import('node:crypto');const {readFile,unlink}=await import('node:fs/promises');
+ for(const purpose of ['verify','reset']){
+ const path='../../.local/mail/'+schema+'/'+createHash('sha256').update(email).digest('hex')+'-'+purpose+'.txt';
+ const r=await request('/auth/code','',{email,purpose});assert.deepEqual(r.body,{ok:true});
+ const code=(await readFile(path,'utf8')).trim().slice(-8);await unlink(path);
+ const body={email,purpose,code,password:'Nueva-clave-123456'};
+ assert.equal((await request('/auth/confirm','',{...body,code:'00000000'})).code,400);
+ assert.equal((await request('/auth/confirm','',body)).code,201);
+ assert.equal((await request('/auth/confirm','',body)).code,400);
+ if(purpose==='verify')assert.equal((await request('/wallet',u.token)).body.verified,true);
+ }
+ assert.equal((await request('/wallet',u.token)).code,401);
+ assert.equal((await request('/auth/login','',{email,password:'Nueva-clave-123456'})).code,201);
+});
+test('Fotos privadas y descargas administrativas',async()=>{
+ const u=await user();const sharp=(await import('sharp')).default;
+ const photo=(await sharp({create:{width:12,height:12,channels:3,background:'white'}}).jpeg().toBuffer()).toString('base64');
+ const app=await request('/applications',u.token,{kind:'IDENTITY',documentRef:'DOC-01',evidence:'Documento de prueba',portrait:photo,documentPhoto:photo});
+ assert.equal(app.code,201);
+ const path='/admin/photos/'+app.body.id;
+ assert.equal((await request(path,u.token)).code,403);
+ assert.equal(Object.keys((await request(path,admin)).body).length,2);
+ for(const format of ['xlsx','pdf']){
+ const url=base+'/admin/report/'+format;
+ assert.equal((await fetch(url,{headers:{Authorization:'Bearer '+u.token}})).status,403);
+ const r=await fetch(url,{headers:{Authorization:'Bearer '+admin}});
+ assert.equal(r.status,200);assert.equal(Buffer.from(await r.arrayBuffer()).toString('ascii',0,2),format==='pdf'?'%P':'PK');
+ }
+});
+test('Franja de Lima, tarifas editables y permisos',async()=>{
+ const {fareAt}=await import('../src/features');const config={a:300,b:350,start_hour:5,end_hour:24};
+ assert.equal(fareAt('UNIVERSITARIO',300,config,Date.parse('2026-01-01T04:59:59-05:00')),300);
+ assert.equal(fareAt('UNIVERSITARIO',300,config,Date.parse('2026-01-01T05:00:00-05:00')),150);
+ const u=await ready();await topup(u.token);
+ assert.equal((await request('/admin/pricing',u.token,config)).code,403);
+ assert.equal((await request('/admin/pricing',admin,config)).code,201);
+ assert.equal((await tap(u)).body.entry.amount,300);
+});

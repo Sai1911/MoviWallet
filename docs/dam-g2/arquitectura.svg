@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#0E4D52"/>
+    </marker>
+    <marker id="arrm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#7A8A89"/>
+    </marker>
+    <marker id="arrl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#C6E86B"/></marker>
+  </defs>
+
+  <rect width="1600" height="900" fill="#F6F8F5"/>
+
+  <!-- Título -->
+  <text x="60" y="70" font-size="34" font-weight="700" fill="#0E4D52">MoviWallet · Arquitectura del sistema</text>
+  <text x="60" y="104" font-size="18" fill="#5D6B6B">Varias apps, un backend con tarifas por segmento y validación de beneficios</text>
+
+  <!-- ===== Clientes ===== -->
+  <text x="60" y="152" font-size="14" font-weight="700" letter-spacing="1.5" fill="#5D6B6B">CLIENTES</text>
+
+  <g>
+    <rect x="60" y="170" width="340" height="130" rx="14" fill="#FFFFFF" stroke="#0E4D52" stroke-width="2"/>
+    <text x="84" y="208" font-size="22" font-weight="700" fill="#1B2B2C">App pasajero</text>
+    <text x="84" y="238" font-size="16" fill="#5D6B6B">Kotlin · Jetpack Compose</text>
+    <text x="84" y="262" font-size="16" fill="#5D6B6B">HCE + Android Keystore</text>
+    <rect x="262" y="186" width="120" height="28" rx="14" fill="#C6E86B"/>
+    <text x="322" y="205" font-size="14" font-weight="700" fill="#1B2B2C" text-anchor="middle">Hecho · v0.2</text>
+  </g>
+
+  <g>
+    <rect x="60" y="340" width="340" height="130" rx="14" fill="#FFFFFF" stroke="#D5DEDB" stroke-width="2"/>
+    <text x="84" y="378" font-size="22" font-weight="700" fill="#1B2B2C">App lector</text>
+    <text x="84" y="408" font-size="16" fill="#5D6B6B">Android · modo lector NFC</text>
+    <text x="84" y="432" font-size="16" fill="#5D6B6B">Muestra el resultado del pase</text>
+    <rect x="276" y="356" width="106" height="28" rx="14" fill="#E7ECEA"/>
+    <text x="329" y="375" font-size="14" font-weight="600" fill="#5D6B6B" text-anchor="middle">En diseño</text>
+  </g>
+
+  <g>
+    <rect x="60" y="510" width="340" height="130" rx="14" fill="#FFFFFF" stroke="#D5DEDB" stroke-width="2"/>
+    <text x="84" y="548" font-size="22" font-weight="700" fill="#1B2B2C">Panel admin</text>
+    <text x="84" y="578" font-size="16" fill="#5D6B6B">Next.js · acceso por rol</text>
+    <text x="84" y="602" font-size="16" fill="#5D6B6B">Revisa beneficios y viajes</text>
+    <rect x="276" y="526" width="106" height="28" rx="14" fill="#E7ECEA"/>
+    <text x="329" y="545" font-size="14" font-weight="600" fill="#5D6B6B" text-anchor="middle">En diseño</text>
+  </g>
+
+  <!-- NFC entre pasajero y lector -->
+  <line x1="150" y1="302" x2="150" y2="338" stroke="#0E4D52" stroke-width="2.5" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="164" y="326" font-size="14" font-weight="600" fill="#0E4D52">NFC · desafío firmado</text>
+
+  <!-- Clientes → backend -->
+  <line x1="400" y1="235" x2="498" y2="235" stroke="#0E4D52" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="449" y="226" font-size="13" fill="#5D6B6B" text-anchor="middle">HTTPS</text>
+  <line x1="400" y1="405" x2="498" y2="405" stroke="#0E4D52" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="449" y="396" font-size="13" fill="#5D6B6B" text-anchor="middle">taps</text>
+  <line x1="400" y1="575" x2="498" y2="575" stroke="#0E4D52" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="449" y="566" font-size="13" fill="#5D6B6B" text-anchor="middle">admin</text>
+
+  <!-- ===== Backend ===== -->
+  <rect x="500" y="150" width="560" height="450" rx="18" fill="#0E4D52"/>
+  <text x="530" y="190" font-size="22" font-weight="700" fill="#FFFFFF">Backend único · NestJS</text>
+  <text x="530" y="214" font-size="15" fill="#B9D3D2">API REST /api/v1 · cada registro lleva operator_id</text>
+
+  <g font-size="18" font-weight="600" fill="#0E4D52" text-anchor="middle">
+    <rect x="530" y="232" width="160" height="60" rx="10" fill="#FFFFFF"/><text x="610" y="268">auth</text>
+    <rect x="710" y="232" width="160" height="60" rx="10" fill="#FFFFFF"/><text x="790" y="268">wallets</text>
+    <rect x="890" y="232" width="140" height="60" rx="10" fill="#FFFFFF"/><text x="960" y="268">topups</text>
+    <rect x="530" y="310" width="160" height="60" rx="10" fill="#FFFFFF"/><text x="610" y="346">fares</text>
+    <rect x="710" y="310" width="160" height="60" rx="10" fill="#FFFFFF"/><text x="790" y="346">trips</text>
+    <rect x="890" y="310" width="140" height="60" rx="10" fill="#FFFFFF"/><text x="960" y="346">credentials</text>
+    <rect x="890" y="388" width="140" height="60" rx="10" fill="#FFFFFF"/><text x="960" y="424">admin</text>
+  </g>
+
+  <!-- fares → eligibility, admin → eligibility -->
+  <line x1="610" y1="370" x2="610" y2="488" stroke="#C6E86B" stroke-width="2.5" marker-end="url(#arrl)"/>
+  <text x="624" y="428" font-size="14" fill="#E4F2C2">tarifa según</text>
+  <text x="624" y="446" font-size="14" fill="#E4F2C2">beneficio vigente</text>
+  <line x1="960" y1="448" x2="960" y2="488" stroke="#C6E86B" stroke-width="2.5" marker-end="url(#arrl)"/>
+  <text x="946" y="474" font-size="14" fill="#E4F2C2" text-anchor="end">revisión manual</text>
+
+  <!-- eligibility (nuevo) -->
+  <rect x="530" y="490" width="500" height="84" rx="12" fill="#FFFFFF" stroke="#C6E86B" stroke-width="4"/>
+  <text x="554" y="526" font-size="20" font-weight="700" fill="#0E4D52">eligibility</text>
+  <text x="554" y="554" font-size="15" fill="#5D6B6B">Segmentos: regular · universitario · escolar · discapacidad</text>
+  <rect x="918" y="502" width="98" height="26" rx="13" fill="#C6E86B"/>
+  <text x="967" y="520" font-size="13" font-weight="700" fill="#1B2B2C" text-anchor="middle">NUEVO</text>
+
+  <!-- ===== Base de datos ===== -->
+  <line x1="780" y1="600" x2="780" y2="654" stroke="#0E4D52" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="794" y="632" font-size="13" fill="#5D6B6B">transacciones</text>
+  <path d="M640 672 L640 772 A140 16 0 0 0 920 772 L920 672" fill="#FFFFFF" stroke="#0E4D52" stroke-width="2"/>
+  <ellipse cx="780" cy="672" rx="140" ry="16" fill="#E4EEEC" stroke="#0E4D52" stroke-width="2"/>
+  <text x="780" y="726" font-size="22" font-weight="700" fill="#1B2B2C" text-anchor="middle">PostgreSQL</text>
+  <text x="780" y="752" font-size="14" fill="#5D6B6B" text-anchor="middle">users · wallets · trips · benefits · fare_rules</text>
+
+  <!-- ===== Fuentes externas ===== -->
+  <text x="1180" y="152" font-size="14" font-weight="700" letter-spacing="1.5" fill="#5D6B6B">FUENTES EXTERNAS · SIMULADAS EN EL PMV</text>
+
+  <rect x="1180" y="190" width="340" height="66" rx="12" fill="#FFFFFF" stroke="#7A8A89" stroke-width="2" stroke-dasharray="7 6"/>
+  <text x="1204" y="220" font-size="19" font-weight="700" fill="#1B2B2C">Banco</text>
+  <text x="1204" y="243" font-size="15" fill="#5D6B6B">Recargas: éxito, rechazo, timeout</text>
+
+  <rect x="1180" y="290" width="340" height="310" rx="14" fill="#EEF3F1" stroke="#7A8A89" stroke-width="2" stroke-dasharray="7 6"/>
+  <text x="1204" y="318" font-size="14" font-weight="700" letter-spacing="1" fill="#5D6B6B">VALIDACIÓN DE BENEFICIOS</text>
+  <g>
+    <rect x="1196" y="332" width="308" height="56" rx="10" fill="#FFFFFF"/>
+    <text x="1214" y="358" font-size="18" font-weight="700" fill="#1B2B2C">RENIEC</text>
+    <text x="1214" y="378" font-size="14" fill="#5D6B6B">Identidad · DNI (todos)</text>
+    <rect x="1196" y="396" width="308" height="56" rx="10" fill="#FFFFFF"/>
+    <text x="1214" y="422" font-size="18" font-weight="700" fill="#1B2B2C">SUNEDU</text>
+    <text x="1214" y="442" font-size="14" fill="#5D6B6B">Carné universitario · medio pasaje</text>
+    <rect x="1196" y="460" width="308" height="56" rx="10" fill="#FFFFFF"/>
+    <text x="1214" y="486" font-size="18" font-weight="700" fill="#1B2B2C">MINEDU</text>
+    <text x="1214" y="506" font-size="14" fill="#5D6B6B">Escolar e instituto · medio pasaje</text>
+    <rect x="1196" y="524" width="308" height="56" rx="10" fill="#FFFFFF"/>
+    <text x="1214" y="550" font-size="18" font-weight="700" fill="#1B2B2C">CONADIS</text>
+    <text x="1214" y="570" font-size="14" fill="#5D6B6B">Discapacidad severa · pase libre</text>
+  </g>
+
+  <!-- Backend → externos -->
+  <path d="M1030 262 H1100 V223 H1178" fill="none" stroke="#7A8A89" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#arrm)"/>
+  <line x1="1030" y1="532" x2="1178" y2="532" stroke="#7A8A89" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#arrm)"/>
+  <text x="1104" y="520" font-size="13" fill="#5D6B6B" text-anchor="middle">PIDE /</text>
+  <text x="1104" y="556" font-size="13" fill="#5D6B6B" text-anchor="middle">convenio</text>
+
+  <!-- ===== Leyenda ===== -->
+  <line x1="60" y1="842" x2="110" y2="842" stroke="#0E4D52" stroke-width="2.5"/>
+  <text x="122" y="847" font-size="15" fill="#5D6B6B">Comunicación del sistema (HTTPS / NFC)</text>
+  <line x1="440" y1="842" x2="490" y2="842" stroke="#7A8A89" stroke-width="2.5" stroke-dasharray="7 6"/>
+  <text x="502" y="847" font-size="15" fill="#5D6B6B">Servicio externo simulado en el PMV</text>
+  <rect x="800" y="830" width="24" height="24" rx="6" fill="#C6E86B"/>
+  <text x="834" y="847" font-size="15" fill="#5D6B6B">Agregado tras la revisión docente</text>
+  <text x="60" y="880" font-size="14" fill="#7A8A89">Hoy solo la app del pasajero está implementada (v0.2, datos locales). Lector, backend y panel están en diseño.</text>
+</svg>

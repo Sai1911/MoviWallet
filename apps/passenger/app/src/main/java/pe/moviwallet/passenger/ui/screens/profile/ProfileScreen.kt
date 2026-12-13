@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 
 @Composable
 fun ProfileScreen(vm: AppViewModel, onLogout: () -> Unit) {
+    val connectedContext = androidx.compose.ui.platform.LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
     val user = state.user
     var confirmLogout by remember { mutableStateOf(false) }
@@ -65,6 +66,9 @@ fun ProfileScreen(vm: AppViewModel, onLogout: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Perfil", onBack = null)
+        TextButton(onClick = { connectedContext.startActivity(android.content.Intent(connectedContext, pe.moviwallet.passenger.connected.ConnectedActivity::class.java)) }) {
+            Text("Billetera conectada + NFC real")
+        }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)

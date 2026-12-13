@@ -307,39 +307,7 @@ fun EmptyState(icon: ImageVector, title: String, message: String, modifier: Modi
 
 @Composable
 fun MoviCard(name: String, balanceCents: Int, profile: UserProfile, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(26.dp)
-    Box(
-        modifier
-            .fillMaxWidth()
-            .aspectRatio(1.65f)
-            .clip(shape)
-            .background(Brush.linearGradient(listOf(Navy, BrandBlueDark, BrandBlue)))
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawCircle(Color.White.copy(alpha = 0.08f), radius = size.width * 0.42f, center = Offset(size.width * 0.95f, size.height * 0.02f))
-            drawCircle(Mint.copy(alpha = 0.16f), radius = size.width * 0.3f, center = Offset(size.width * 0.05f, size.height * 1.05f))
-        }
-        Column(Modifier.fillMaxSize().padding(22.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Nfc, null, tint = Color.White, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("MoviWallet", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier.background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
-                ) { Text(profile.label, color = Color.White, style = MaterialTheme.typography.labelMedium) }
-            }
-            Column {
-                Text("Saldo disponible", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyMedium)
-                Text(balanceCents.soles(), color = Color.White, fontSize = 34.sp, style = MaterialTheme.typography.headlineLarge)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(name.uppercase(), color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                Text("•••• 4821", color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
+    BalanceCard(balanceCents, name, profile.label, modifier)
 }
 
 @Composable
