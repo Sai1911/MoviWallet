@@ -76,9 +76,13 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         lifecycleScope.launch { androidx.compose.runtime.snapshotFlow { state.wallet }.collect { if (it != null && state.token.isNotBlank()) save() } }
         lifecycleScope.launch {
             repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                var tick = 0
                 while (true) {
-                    kotlinx.coroutines.delay(20_000)
-                    if ((state.offline || state.offlineQueue.isNotEmpty()) && state.signedIn && !state.locked && !state.busy) refreshWallet(silent = true)
+                    kotlinx.coroutines.delay(10_000); tick++
+                    if (!state.signedIn || state.locked || state.busy) continue
+                    if (state.offline || state.offlineQueue.isNotEmpty()) { if (tick % 2 == 0) refreshWallet(silent = true) }
+                    // Con solicitudes en revisión se consulta cada 10 s; si no, cada 30 s, para ver decisiones del panel y dinero recibido.
+                    else if (hasPending() || tick % 3 == 0) poll()
                 }
             }
         }
@@ -91,6 +95,8 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         if (stoppedAt > 0 && elapsed() - stoppedAt > 60_000 && state.signedIn && lockAvailable() && !intent.getBooleanExtra(SKIP_LOCK, false)) {
             state.locked = true; unlockApp()
         }
+        // Al volver a la app, trae lo que cambió mientras no se veía (por ejemplo, una aprobación del panel).
+        if (stoppedAt > 0 && state.signedIn && !state.locked) lifecycleScope.launch { if (!state.busy) poll() }
         stoppedAt = 0L
     }
 
@@ -247,9 +253,41 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
 
     override fun refresh() = refreshWallet(silent = false)
 
+    private fun hasPending(): Boolean {
+        val apps = state.wallet?.optJSONArray("applications") ?: return false
+        return (0 until apps.length()).any { apps.getJSONObject(it).optString("status") == "PENDING" }
+    }
+
+    /** Consulta silenciosa del saldo y las solicitudes. No ocupa la app: si la persona está pagando o enviando, no interfiere. */
+    private suspend fun poll() {
+        val before = state.wallet
+        val fresh = runCatching { api("/wallet") }.getOrNull() ?: return
+        if (state.busy || !state.signedIn) return
+        state.wallet = fresh
+        announceDecisions(before, fresh)
+    }
+
+    /** Avisa cuando el equipo decide una solicitud que estaba en revisión. */
+    private fun announceDecisions(before: JSONObject?, after: JSONObject) {
+        val old = before?.optJSONArray("applications") ?: return
+        val pending = (0 until old.length()).map { old.getJSONObject(it) }.filter { it.optString("status") == "PENDING" }.associateBy { it.optString("id") }
+        val apps = after.optJSONArray("applications") ?: return
+        for (i in 0 until apps.length()) {
+            val a = apps.getJSONObject(i)
+            if (a.optString("id") !in pending) continue
+            val name = if (a.optString("kind") == "IDENTITY") "Tu identidad" else pe.moviwallet.passenger.connected.ui.Texts.benefitName(a.optString("kind"))
+            when (a.optString("status")) {
+                "APPROVED" -> { state.say(if (a.optString("kind") == "IDENTITY") "¡Tu identidad fue confirmada!" else "¡$name fue aprobado!", Tone.SUCCESS, MoviMood.HAPPY); return }
+                "REJECTED" -> { state.say("$name no fue aprobado. Revisa el motivo en Mi cuenta.", Tone.INFO, MoviMood.WORRIED); return }
+            }
+        }
+    }
+
     private fun refreshWallet(silent: Boolean) = task(silent) {
         val synced = syncOffline()
+        val before = state.wallet
         state.wallet = api("/wallet")
+        announceDecisions(before, state.wallet!!)
         val ids = state.wallet!!.getJSONArray("credentials")
         if (state.credential.isNotBlank() && !PassKeys.exists()) { state.credential = ""; save() }
         if (state.credential.isNotBlank() && (0 until ids.length()).none { val item = ids.getJSONObject(it); item.getString("id") == state.credential && !item.getBoolean("revoked") }) {
