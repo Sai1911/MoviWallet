@@ -246,12 +246,17 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
     }
 
     override fun submitApplication(kind: String, reference: String, evidence: String, onSent: () -> Unit) = task {
-        api("/applications", JSONObject().put("kind", kind).put("documentRef", reference).put("evidence", evidence)
+        val r = api("/applications", JSONObject().put("kind", kind).put("documentRef", reference).put("evidence", evidence)
             .put("documentPhoto", state.doc).put("portrait", state.portrait))
         state.doc = null; state.portrait = null
         state.wallet = api("/wallet")
         onSent()
-        state.say("Solicitud enviada para revisión", Tone.SUCCESS, MoviMood.HAPPY)
+        // La API consulta los padrones al instante; si no encuentra a la persona, pasa a revisión del equipo.
+        when (r.optString("status")) {
+            "APPROVED" -> state.say("¡Aprobado! " + r.optString("reason"), Tone.SUCCESS, MoviMood.HAPPY)
+            "REJECTED" -> state.say("No pudimos aprobar tu solicitud: " + r.optString("reason"), Tone.ERROR, MoviMood.WORRIED)
+            else -> state.say("Solicitud enviada para revisión", Tone.SUCCESS, MoviMood.HAPPY)
+        }
     }
 
     override fun pickDocument() { if (state.doc == null) documentPicker.launch("image/*") else state.doc = null }

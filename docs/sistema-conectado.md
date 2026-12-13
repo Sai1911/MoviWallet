@@ -15,7 +15,7 @@ Actualizado el 13 de diciembre de 2026. El inicio de MoviWallet abre directament
 - App lector: desafío del servidor, intercambio NFC ISO-DEP/APDU, envío de firma y recuperación de cobro pendiente con la misma clave después de un error de red.
 - Panel Next.js: revisar solicitudes, ver movimientos, revocar credenciales y consultar auditoría.
 
-**La aprobación de identidad es manual y simulada.** No hay consultas oficiales a RENIEC, SUNEDU, PNP ni CONADIS. No se procesa dinero real. La biometría confirma que alguien pudo autenticarse en el teléfono; no demuestra que su identidad civil coincida con el DNI declarado. No se guardan huellas ni imágenes faciales.
+**Verificación con padrones locales.** Al recibir una solicitud, la API consulta las tablas `padron_identidad`, `padron_estudiantes`, `padron_pnp` y `padron_conadis` (cumplen el papel de RENIEC, SUNEDU/MINEDU, PNP y CONADIS) y aprueba o rechaza al instante. Si la persona no figura, la solicitud queda para el administrador. No hay conexión con los sistemas oficiales de esas entidades. No se procesa dinero real. La biometría confirma que alguien pudo autenticarse en el teléfono; no demuestra que su identidad civil coincida con el DNI declarado. No se guardan huellas ni imágenes faciales.
 
 ## Iniciar la computadora
 
@@ -25,7 +25,7 @@ Requisitos: Node.js 22, Docker Desktop activo, Android Studio con SDK 36 y Java 
 .\scripts\setup-local.ps1
 ```
 
-El script genera `.env` con contraseñas aleatorias si todavía no existe, inicia PostgreSQL, instala las dependencias del lockfile y compila API/panel. Mantén `.env` privado. Las cuentas se crean la primera vez que arranca la API; editar el archivo posteriormente no cambia sus contraseñas en la base de datos.
+El script genera `.env` (contraseña aleatoria para la base de datos y las contraseñas fijas de la [guía rápida](guia-rapida.md)) si todavía no existe, inicia PostgreSQL, instala las dependencias del lockfile y compila API/panel. Mantén `.env` privado. Las cuentas se crean la primera vez que arranca la API; las contraseñas de administración y lectores se vuelven a aplicar desde `.env` en cada arranque.
 
 Después mantener abiertas dos terminales:
 
@@ -45,7 +45,7 @@ npm run admin
 - Lector A: `lector.a@moviwallet.test`, contraseña `READER_A_PASSWORD`.
 - Lector B: `lector.b@moviwallet.test`, contraseña `READER_B_PASSWORD`.
 
-Las contraseñas del laboratorio no están incluidas en el código ni en esta guía. El pasajero registra su propia cuenta ficticia con contraseña de al menos 12 caracteres. Las cuentas de la demo visual no sirven para iniciar sesión en el servidor.
+Las contraseñas fijas y los pasajeros listos para presentar están en la [guía rápida](guia-rapida.md). También puedes registrar una cuenta nueva con contraseña de al menos 12 caracteres. Las cuentas de la demo visual no sirven para iniciar sesión en el servidor.
 
 ## Compilar e instalar las dos apps
 

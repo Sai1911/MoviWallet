@@ -73,7 +73,7 @@ fun AccountScreen(state: PassengerState, actions: PassengerActions) {
         MenuRow(Icons.Filled.TextIncrease, "Letra más grande", "Agranda los textos de la app", onClick = { actions.setLargeText(!state.largeText) }) {
             Switch(checked = state.largeText, onCheckedChange = null)
         }
-        MenuRow(Icons.AutoMirrored.Filled.HelpOutline, "Ayuda y condiciones", "Cómo funciona MoviWallet", onClick = { state.dialog = Dialogs.HELP })
+        MenuRow(Icons.AutoMirrored.Filled.HelpOutline, "Ayuda", "Cómo funciona MoviWallet", onClick = { state.dialog = Dialogs.HELP })
         MenuRow(Icons.AutoMirrored.Filled.Logout, "Salir", "Cerrar sesión en este celular", Movi.ErrorInk, onClick = { state.dialog = Dialogs.LOGOUT })
     }
 }
@@ -105,7 +105,7 @@ private fun BenefitsSection(state: PassengerState, actions: PassengerActions) {
                 Text(if (approved) "Identidad confirmada" else "Paso 1: confirma tu identidad", style = MaterialTheme.typography.titleMedium, color = Movi.Ink)
                 Text(
                     if (approved) "Ya puedes pagar con tu celular y pedir medio pasaje o pase libre."
-                    else "Envía los datos de tu DNI. Luego podrás pagar con tu celular y pedir un beneficio.",
+                    else "Escribe tu DNI y lo confirmamos al instante. Luego podrás pagar con tu celular y pedir un beneficio.",
                     style = MaterialTheme.typography.bodyLarge, color = Movi.InkMuted
                 )
             }
@@ -139,7 +139,7 @@ private fun BenefitsSection(state: PassengerState, actions: PassengerActions) {
         OutlinedTextField(
             evidence, { evidence = it },
             label = { Text("Cuéntanos tu caso") },
-            supportingText = { Text("Por ejemplo: dónde estudias o qué documento tienes. Mínimo 10 caracteres.") },
+            supportingText = { Text("Por ejemplo: dónde estudias o qué carné tienes. Mínimo 10 caracteres.") },
             minLines = 2, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
         )
         Text("Fotos (opcional)", style = MaterialTheme.typography.titleMedium, color = Movi.Ink)

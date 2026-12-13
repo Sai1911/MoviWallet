@@ -138,14 +138,14 @@ private fun ConfirmDialog(title: String, body: String, confirm: String, onConfir
 private fun HelpDialog(onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Ayuda y condiciones") },
+        title = { Text("Ayuda") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 HelpItem("¿Cómo pago mi pasaje?", "Confirma tu identidad, vincula tu celular y, en Viajar, toca «Pagar mi pasaje». Confirma con tu huella o rostro y acerca el celular al lector.")
                 HelpItem("¿Qué significan los colores del saldo?", "Rojo con una barra: saldo bajo, menos de S/ 5. Ámbar con dos barras: saldo medio, de S/ 5 a S/ 9.99. Verde con tres barras: saldo óptimo, desde S/ 10. El color es una guía; no asegura un número de viajes.")
                 HelpItem("¿Qué es el transbordo?", "Si cambias de empresa antes de 2 horas, el segundo pasaje cuesta S/ 0.50 menos. Se aplica una vez.")
-                HelpItem("¿Quién revisa mis documentos?", "Una persona del equipo de MoviWallet revisa tu solicitud a mano. Te avisamos el resultado en Mi cuenta.")
-                HelpItem("Condiciones de esta versión", "MoviWallet es un prototipo académico. Las recargas no cobran dinero real y no hay conexión con RENIEC, SUNEDU, MINEDU, PNP ni CONADIS. Usa datos de ejemplo. Tu huella o rostro solo protege el pago en tu celular; no acredita tu identidad.")
+                HelpItem("¿Cómo se revisan mis solicitudes?", "Al enviarla, confirmamos tus datos al instante con el padrón de identidad y los registros de matrícula, policía o discapacidad. Si no te encontramos, una persona del equipo la revisa. El resultado aparece en Mi cuenta.")
+                HelpItem("¿Mi huella sale del celular?", "No. Tu huella o tu rostro solo desbloquean el pago dentro de tu celular; MoviWallet nunca los recibe.")
             }
         },
         confirmButton = { Button(onClick = onClose, modifier = Modifier.heightIn(min = 48.dp)) { Text("Entendido") } }

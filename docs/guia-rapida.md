@@ -1,0 +1,101 @@
+# Guía rápida: abrir cada vista de MoviWallet
+
+Esta guía sirve para presentar el sistema completo en una computadora con Windows. Para el detalle técnico, revisa [sistema-conectado.md](sistema-conectado.md).
+
+## Cuentas listas para usar
+
+La API crea estas cuentas la primera vez que arranca y, después, en cada arranque vuelve a aplicar las contraseñas de administración y de los lectores.
+
+| Vista | Correo | Contraseña |
+|---|---|---|
+| Panel de administración | `admin@moviwallet.test` | `MoviAdmin-2026` |
+| Lector, Empresa A | `lector.a@moviwallet.test` | `MoviLectorA-2026` |
+| Lector, Empresa B | `lector.b@moviwallet.test` | `MoviLectorB-2026` |
+| Pasajeros (todos) | ver tabla siguiente | `MoviPasajero-2026` |
+
+| Pasajero | Correo | DNI | Saldo inicial | Qué muestra |
+|---|---|---|---|---|
+| Rosa Elena Quispe Huamán | `rosa@moviwallet.test` | 45678912 | S/ 20.00 | Identidad y medio pasaje universitario ya aprobados. Lista para vincular y pagar. |
+| Luis Alberto Mendoza Rojas | `luis@moviwallet.test` | 47851236 | S/ 10.00 | Sin aprobar. Al pedir identidad y luego "Estudiante de instituto", ambas se aprueban al instante. Si pide "Universitario", se rechaza. |
+| Ana Lucía Torres Vega | `ana@moviwallet.test` | 70123456 | S/ 5.00 | Escolar. Identidad y "Escolar" se aprueban al instante. |
+| Carlos Andrés Ramírez Soto | `carlos@moviwallet.test` | 41239876 | S/ 0.00 | Policía con pase libre ya aprobado. |
+| María del Carmen Flores Paredes | `maria@moviwallet.test` | 43218765 | S/ 3.00 | Identidad aprobada. Al pedir CONADIS se aprueba el pase libre. |
+
+Para crear una cuenta nueva desde la app, usa uno de estos DNI con el mismo nombre del padrón (en el panel, sección **Padrones**):
+
+- `46543210` Jorge Luis Castillo Núñez: su CONADIS es moderado y el pase libre se rechaza.
+- `48765432` Valeria Chávez Gutiérrez: su matrícula universitaria venció y se rechaza.
+- Un DNI que no esté en el padrón queda **En revisión** para aprobarlo a mano desde el panel.
+
+> Si ya tenías un archivo `.env` de antes, cambia en él `ADMIN_PASSWORD`, `READER_A_PASSWORD` y `READER_B_PASSWORD` por las contraseñas de la tabla, o borra esas tres líneas. Al reiniciar la API quedan actualizadas.
+
+## Paso 1. Encender el servidor y el panel
+
+1. Abre **Docker Desktop** y espera a que diga que está corriendo.
+2. Abre **PowerShell** en la carpeta `MoviWallet`.
+3. La primera vez, ejecuta `.\scripts\setup-local.ps1`. Crea la base de datos, instala dependencias y compila.
+4. Ejecuta `.\scripts\start-local.ps1`. Deja la API en el puerto 3001 y el panel en el 3000.
+5. Comprueba que funciona: abre http://localhost:3001/api/v1/health en el navegador. Debe mostrar `"ok":true`.
+
+## Paso 2. Abrir el panel de administración
+
+1. En el navegador, entra a **http://localhost:3000**.
+2. Ingresa con `admin@moviwallet.test` / `MoviAdmin-2026`.
+3. Recorre el menú de la izquierda:
+   - **Solicitudes:** lo que piden los pasajeros, con su estado y su origen (padrón o revisión del equipo). **Revisar** sirve para aprobar, rechazar o anular.
+   - **Resumen y reportes:** totales y descarga en Excel o PDF.
+   - **Tarifas:** precio de cada empresa y horario del medio pasaje.
+   - **Movimientos:** recargas, viajes y envíos.
+   - **Credenciales:** celulares vinculados. Desde aquí se pueden revocar.
+   - **Padrones:** las personas que la API reconoce (identidad, matrícula, policía y CONADIS).
+   - **Auditoría:** quién hizo cada cambio, incluidas las aprobaciones automáticas.
+
+## Paso 3. Abrir la app del pasajero
+
+**En el emulador de Android Studio**
+
+1. Abre Android Studio, elige **Open** y selecciona `MoviWallet/apps/passenger`.
+2. Espera a que termine **Gradle Sync**.
+3. Enciende un emulador (Device Manager, ▶).
+4. Arriba, en la lista de módulos, elige **app** y pulsa **Run ▶**. También puedes ejecutar `.\local.ps1 run` en PowerShell dentro de `apps/passenger`.
+5. Ingresa con `rosa@moviwallet.test` / `MoviPasajero-2026`. El emulador ya apunta a `http://10.0.2.2:3001`.
+
+**En un celular real**
+
+1. Activa **Opciones de desarrollador → Depuración USB** y conecta el celular por cable.
+2. En PowerShell: `adb reverse tcp:3001 tcp:3001`.
+3. Instala con **Run ▶** desde Android Studio, eligiendo tu celular.
+4. En la pantalla de ingreso toca **Conexión** y escribe `http://127.0.0.1:3001`.
+5. Ingresa con una de las cuentas de pasajero.
+
+**Qué mostrar**
+
+- **Inicio:** saldo con color, símbolo y barras; recarga rápida; últimos movimientos; **Enviar saldo** (por ejemplo, a `luis@moviwallet.test`).
+- **Mi cuenta** con Luis: elige **Documento de identidad**, escribe `47851236` y un detalle de 10 letras o más, y envía. Se aprueba al instante. Luego elige **Estudiante de instituto** y se aprueba también.
+- **Viajar:** guía de 3 pasos, tarifas y descuento por transbordo.
+- **Mi cuenta → Letra más grande:** agranda todos los textos.
+
+## Paso 4. Pagar con NFC y biometría (dos celulares)
+
+El emulador no tiene NFC, así que el cobro real necesita dos celulares Android con NFC.
+
+1. **Celular del pasajero:** debe tener una huella o rostro registrado en Ajustes y NFC activado.
+2. **Celular del lector:** en Android Studio elige el módulo **reader** y pulsa **Run ▶**. Toca **Conexión**, escribe la dirección del servidor y entra con `lector.a@moviwallet.test` / `MoviLectorA-2026`.
+3. En el pasajero (Rosa): **Viajar → Vincular este dispositivo**.
+4. En el lector: **Cobrar pasaje**.
+5. En el pasajero: **Pagar mi pasaje** → confirma con tu huella → acerca la parte trasera de ambos celulares.
+6. El lector muestra **Viaje aprobado** en verde, con el cobro y el saldo. En el pasajero el saldo se actualiza solo.
+7. Para probar el transbordo, cobra después con `lector.b@moviwallet.test` / `MoviLectorB-2026` antes de que pasen 2 horas: se descuentan S/ 0.50.
+
+## Códigos por correo
+
+"Verificar correo" y "Olvidé mi contraseña" envían un código de 8 dígitos. Si no configuraste SMTP en `.env`, el código queda en un archivo de texto dentro de `MoviWallet/.local/mail/local/`.
+
+## Si algo no abre
+
+| Síntoma | Solución |
+|---|---|
+| El panel no carga | Revisa que Docker esté encendido y vuelve a ejecutar `.\scripts\start-local.ps1`. Los errores quedan en `.local/admin-error.log`. |
+| La app dice "No pudimos conectarnos" | Revisa la dirección en **Conexión**: `http://10.0.2.2:3001` en el emulador, `http://127.0.0.1:3001` en un celular con `adb reverse`. |
+| "Correo o contraseña incorrectos" con admin o lector | Actualiza las tres contraseñas en `.env` (ver arriba) y reinicia la API. |
+| "Demasiados intentos" | Espera un minuto. |

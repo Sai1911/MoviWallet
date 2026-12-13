@@ -1,4 +1,5 @@
 import {fareAt,jpeg} from './features';
+import {DEMO,seedPassengers,seedRegistry,verify as checkRegistry} from './registry';
 import { Injectable, HttpException, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual, createPublicKey, verify } from 'node:crypto';
@@ -22,13 +23,15 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
  async onModuleInit(){
   if(!process.env.DATABASE_URL)throw Error('DATABASE_URL requerido');
   await this.db.query(await readFile(resolve(__dirname,'../src/schema.sql'),'utf8'));
+  await seedRegistry(this.db);
   for(const [email,name,role,op,pass] of [
-   [process.env.ADMIN_EMAIL,'Administrador local','ADMIN',null,process.env.ADMIN_PASSWORD],
-   ['lector.a@moviwallet.test','Lector A','READER','A',process.env.READER_A_PASSWORD],
-   ['lector.b@moviwallet.test','Lector B','READER','B',process.env.READER_B_PASSWORD]
-  ]){if(!email||!pass)throw Error('Configura credenciales locales con setup-local.ps1');
-   await this.db.query('INSERT INTO users(id,email,name,document,password_hash,role,operator_id) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(email) DO NOTHING',[randomUUID(),email,name,'DEMO',await hashPassword(pass),role,op]);
+   [process.env.ADMIN_EMAIL||DEMO.admin.email,'Administración MoviWallet','ADMIN',null,process.env.ADMIN_PASSWORD||DEMO.admin.password],
+   [DEMO.readerA.email,'Lector Empresa A','READER','A',process.env.READER_A_PASSWORD||DEMO.readerA.password],
+   [DEMO.readerB.email,'Lector Empresa B','READER','B',process.env.READER_B_PASSWORD||DEMO.readerB.password]
+  ]){
+   await this.db.query('INSERT INTO users(id,email,name,document,password_hash,role,operator_id) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(email) DO UPDATE SET password_hash=excluded.password_hash,name=excluded.name',[randomUUID(),email,name,'DEMO',await hashPassword(pass!),role,op]);
   }
+  if(process.env.DEMO_ACCOUNTS!=='false')await seedPassengers(this.db,hashPassword);
  }
  async onModuleDestroy(){await this.db.end()}
  async actor(header:string|undefined,roles?:string[]):Promise<Actor>{
@@ -54,7 +57,16 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
  async apply(a:Actor,raw:unknown){const b=z.object({kind:z.enum(['IDENTITY','UNIVERSITARIO','INSTITUTO','ESCOLAR','PNP','CONADIS']),documentRef:z.string().trim().min(3).max(100),documentPhoto:z.string().max(1100000).optional(),portrait:z.string().max(1100000).optional(),evidence:z.string().trim().min(10).max(1000)}).strict().parse(raw);
   if(b.kind!=='IDENTITY'&&!await this.identity(this.db,a.id))fail(409,'Primero solicita y aprueba la identidad de laboratorio');
   const id=randomUUID();const photos=await Promise.all((['documentPhoto','portrait'] as const).filter(k=>b[k]).map(async k=>[k,await jpeg(b[k]!)]));
-  try{await this.transaction(async c=>{await c.query('INSERT INTO applications(id,user_id,kind,document_ref,evidence) VALUES($1,$2,$3,$4,$5)',[id,a.id,b.kind,b.documentRef,b.evidence]);for(const [k,img] of photos)await c.query('INSERT INTO attachments VALUES($1,$2,$3)',[id,k,img]);});}catch(e:any){if(e.code==='23505')fail(409,'Ya existe una solicitud pendiente de este tipo');throw e}return {id,status:'PENDING',provider:'SIMULATED'};
+  // Consulta inmediata a los padrones; si la persona no figura, queda para revisión manual.
+  const owner=(await this.db.query('SELECT document,name FROM users WHERE id=$1',[a.id])).rows[0];
+  const v=await checkRegistry(this.db,owner,b.kind,b.documentRef);
+  try{await this.transaction(async c=>{
+   if(v.status==='APPROVED')await c.query("UPDATE applications SET status='REVOKED' WHERE user_id=$1 AND kind=$2 AND status='APPROVED'",[a.id,b.kind]);
+   await c.query('INSERT INTO applications(id,user_id,kind,document_ref,evidence,status,provider,reason,expires_at,reviewed_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,CASE WHEN $6<>\'PENDING\' THEN now() END)',[id,a.id,b.kind,b.documentRef,b.evidence,v.status,v.provider,v.status==='PENDING'?null:v.reason,v.expiresAt]);
+   for(const [k,img] of photos)await c.query('INSERT INTO attachments VALUES($1,$2,$3)',[id,k,img]);
+   if(v.status!=='PENDING')await this.audit(c,a.id,'AUTO_'+v.status,id,v.reason??'');
+  });}catch(e:any){if(e.code==='23505')fail(409,'Ya existe una solicitud pendiente de este tipo');throw e}
+  return {id,status:v.status,provider:v.provider,reason:v.status==='PENDING'?null:v.reason};
  }
  async review(a:Actor,id:string,raw:unknown){uuid.parse(id);const b=z.object({status:z.enum(['APPROVED','REJECTED','REVOKED']),reason:z.string().trim().min(5).max(500),expiresAt:z.string().datetime().optional()}).strict().parse(raw);
   if(b.status==='APPROVED'&&(!b.expiresAt||Date.parse(b.expiresAt)<=Date.now()||Date.parse(b.expiresAt)>Date.now()+366*86400000))fail(400,'Vigencia futura de hasta un año requerida');
@@ -63,8 +75,8 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
    if(row.user_id===a.id)fail(403,'No puedes revisar tu propia solicitud');if(b.status==='REVOKED'?row.status!=='APPROVED':row.status!=='PENDING')fail(409,'Transición de estado no válida');
    if(b.status==='APPROVED'&&row.kind!=='IDENTITY'&&!await this.identity(c,row.user_id))fail(409,'La identidad debe estar vigente');
    if(b.status==='APPROVED')await c.query("UPDATE applications SET status='REVOKED' WHERE user_id=$1 AND kind=$2 AND status='APPROVED'",[row.user_id,row.kind]);
-   await c.query('UPDATE applications SET status=$2,reason=$3,reviewed_by=$4,reviewed_at=now(),expires_at=$5 WHERE id=$1',[id,b.status,b.reason,a.id,b.expiresAt??null]);
-   await this.audit(c,a.id,'REVIEW_'+b.status,id,b.reason);return {ok:true,provider:'SIMULATED'};
+   await c.query("UPDATE applications SET status=$2,reason=$3,reviewed_by=$4,reviewed_at=now(),expires_at=$5,provider=CASE WHEN $2='REVOKED' THEN provider ELSE 'MANUAL' END WHERE id=$1",[id,b.status,b.reason,a.id,b.expiresAt??null]);
+   await this.audit(c,a.id,'REVIEW_'+b.status,id,b.reason);return {ok:true,provider:'MANUAL'};
   });
  }
  async audit(c:PoolClient,actor:string,action:string,target:string,detail:string){await c.query('INSERT INTO audit(actor_id,action,target_id,detail) VALUES($1,$2,$3,$4)',[actor,action,target,detail])}
@@ -101,5 +113,5 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
    const entry=(await c.query("INSERT INTO entries(id,user_id,type,amount,balance_after,operator_id,profile,base,profile_discount,transfer_discount) VALUES($1,$2,'TRIP',$3,$4,$5,$6,$7,$8,$9) RETURNING *",[randomUUID(),cred.user_id,amount,balance,op,profile,base,base-fare,discount])).rows[0];return this.saveOperation(c,cred.user_id,key,fp,{status:'APPROVED',entry});
   });
  }
- async admin(){return {pricing:(await this.db.query('SELECT * FROM pricing')).rows[0],totals:(await this.db.query("SELECT type,operator_id,count(*)::int AS count,sum(amount)::bigint AS total FROM entries GROUP BY type,operator_id ORDER BY type,operator_id")).rows,provider:'SIMULATED',users:(await this.db.query("SELECT id,name,email,role,created_at FROM users WHERE role='USER' ORDER BY created_at DESC LIMIT 200")).rows,applications:(await this.db.query("SELECT a.*,EXISTS(SELECT FROM attachments f WHERE f.application_id=a.id) AS photos,u.name,u.email,CASE WHEN a.status='APPROVED' AND a.expires_at<=now() THEN 'EXPIRED' ELSE a.status END AS effective_status FROM applications a JOIN users u ON a.user_id=u.id ORDER BY a.created_at DESC LIMIT 200")).rows,entries:(await this.db.query('SELECT e.*,u.email FROM entries e JOIN users u ON u.id=e.user_id ORDER BY e.created_at DESC LIMIT 200')).rows,credentials:(await this.db.query('SELECT c.id,c.user_id,c.revoked,u.email FROM credentials c JOIN users u ON u.id=c.user_id ORDER BY c.created_at DESC LIMIT 200')).rows,audit:(await this.db.query('SELECT * FROM audit ORDER BY id DESC LIMIT 100')).rows}}
+ async admin(){return {pricing:(await this.db.query('SELECT * FROM pricing')).rows[0],totals:(await this.db.query("SELECT type,operator_id,count(*)::int AS count,sum(amount)::bigint AS total FROM entries GROUP BY type,operator_id ORDER BY type,operator_id")).rows,users:(await this.db.query("SELECT id,name,email,role,created_at FROM users WHERE role='USER' ORDER BY created_at DESC LIMIT 200")).rows,applications:(await this.db.query("SELECT a.*,EXISTS(SELECT FROM attachments f WHERE f.application_id=a.id) AS photos,u.name,u.email,CASE WHEN a.status='APPROVED' AND a.expires_at<=now() THEN 'EXPIRED' ELSE a.status END AS effective_status FROM applications a JOIN users u ON a.user_id=u.id ORDER BY a.created_at DESC LIMIT 200")).rows,entries:(await this.db.query('SELECT e.*,u.email FROM entries e JOIN users u ON u.id=e.user_id ORDER BY e.created_at DESC LIMIT 200')).rows,credentials:(await this.db.query('SELECT c.id,c.user_id,c.revoked,u.email FROM credentials c JOIN users u ON u.id=c.user_id ORDER BY c.created_at DESC LIMIT 200')).rows,audit:(await this.db.query('SELECT * FROM audit ORDER BY id DESC LIMIT 100')).rows}}
 }

@@ -30,7 +30,7 @@ class ApiController {
  await this.s.actor(h,['ADMIN']);z.enum(['pdf','xlsx']).parse(format);
  return report((await this.s.db.query('SELECT e.*,u.email FROM entries e JOIN users u ON u.id=e.user_id ORDER BY e.created_at DESC')).rows,format)
  }
- @Get('health') health(){return {ok:true,version:'0.4.0',institutionalVerification:'SIMULATED'}}
+ @Get('health') health(){return {ok:true,version:'0.5.0'}}
  @Post('auth/register') register(@Body() b:unknown){return this.s.register(b)}
  @Post('auth/login') login(@Body() b:unknown){return this.s.login(b)}
  @Post('auth/logout') async logout(@Headers('authorization') h:string){await this.s.actor(h);return this.s.logout(h)}
@@ -41,6 +41,7 @@ class ApiController {
  @Post('credentials/:id/revoke') async revoke(@Headers('authorization') h:string,@Param('id') id:string){return this.s.revoke(await this.s.actor(h,['USER','ADMIN']),id)}
  @Post('reader/challenges') async challenge(@Headers('authorization') h:string){return this.s.challenge(await this.s.actor(h,['READER']))}
  @Post('taps') async tap(@Headers('authorization') h:string,@Headers('idempotency-key') k:string,@Body() b:unknown){return this.s.tap(await this.s.actor(h,['READER']),k,b)}
+ @Get('admin/registry') async registry(@Headers('authorization') h:string){await this.s.actor(h,['ADMIN']);const q=async(t:string)=>(await this.s.db.query('SELECT * FROM '+t+' ORDER BY dni')).rows;return {identidad:await q('padron_identidad'),estudiantes:await q('padron_estudiantes'),pnp:await q('padron_pnp'),conadis:await q('padron_conadis')}}
  @Get('admin') async admin(@Headers('authorization') h:string){await this.s.actor(h,['ADMIN']);return this.s.admin()}
  @Post('admin/applications/:id/review') async review(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:unknown){return this.s.review(await this.s.actor(h,['ADMIN']),id,b)}
 }

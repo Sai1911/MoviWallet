@@ -15,14 +15,16 @@ const STATUS:Record<string,{label:string,tone:string,icon:string}>={
  EXPIRED:{label:'Vencido',tone:'muted',icon:'⌛'},
  REVOKED:{label:'Anulado',tone:'bad',icon:'⊘'},
 };
+const SOURCE:Record<string,string>={PADRON_IDENTIDAD:'Padrón de identidad',PADRON_MATRICULA:'Registro de matrícula',PADRON_ESCOLAR:'Registro escolar',PADRON_PNP:'Registro policial',PADRON_CONADIS:'Registro CONADIS',MANUAL:'Revisión del equipo'};
 const ENTRY:Record<string,string>={TOPUP:'Recarga',TRIP:'Viaje',SENT:'Envío',RECEIVED:'Recepción'};
-const AUDIT:Record<string,string>={REVIEW_APPROVED:'Aprobó una solicitud',REVIEW_REJECTED:'Rechazó una solicitud',REVIEW_REVOKED:'Anuló una aprobación',PRICING:'Cambió las tarifas',BIND_DEVICE:'Vinculó un celular',REVOKE_CREDENTIAL:'Desvinculó un celular',VIEW_EVIDENCE:'Vio fotos de una solicitud',EMAIL_VERIFY:'Verificó su correo',EMAIL_RESET:'Cambió su contraseña'};
+const AUDIT:Record<string,string>={AUTO_APPROVED:'Aprobación automática por padrón',AUTO_REJECTED:'Rechazo automático por padrón',REVIEW_APPROVED:'Aprobó una solicitud',REVIEW_REJECTED:'Rechazó una solicitud',REVIEW_REVOKED:'Anuló una aprobación',PRICING:'Cambió las tarifas',BIND_DEVICE:'Vinculó un celular',REVOKE_CREDENTIAL:'Desvinculó un celular',VIEW_EVIDENCE:'Vio fotos de una solicitud',EMAIL_VERIFY:'Verificó su correo',EMAIL_RESET:'Cambió su contraseña'};
 const TABS:[string,string,string][]=[
  ['applications','Solicitudes','🪪'],['dashboard','Resumen y reportes','📊'],['pricing','Tarifas','🚌'],
- ['entries','Movimientos','💳'],['credentials','Credenciales','📱'],['audit','Auditoría','🗂'],
+ ['entries','Movimientos','💳'],['credentials','Credenciales','📱'],['registry','Padrones','🗃'],['audit','Auditoría','🗂'],
 ];
 const TITLES:Record<string,[string,string]>={
- applications:['Solicitudes de identidad y beneficios','Primero aprueba la identidad. Después revisa el beneficio solicitado.'],
+ applications:['Solicitudes de identidad y beneficios','Se verifican al instante con los padrones. Aquí revisas las que necesitan a una persona.'],
+ registry:['Padrones de verificación','Registros que se consultan al confirmar identidad y beneficios.'],
  dashboard:['Resumen de actividad','Totales acumulados por tipo de operación.'],
  pricing:['Tarifas y medio pasaje','Los cambios se aplican al siguiente viaje.'],
  entries:['Movimientos de cuentas','Las 200 operaciones más recientes.'],
@@ -41,7 +43,7 @@ export default function Page(){
  const [busy,setBusy]=useState(false),[tab,setTab]=useState('applications');
  const [review,setReview]=useState<Row|null>(null),[reason,setReason]=useState('');
  const [expiry,setExpiry]=useState(new Date(Date.now()+90*86400000).toISOString().slice(0,10));
- const [photos,setPhotos]=useState<Row>({}),[filter,setFilter]=useState('ALL');
+ const [photos,setPhotos]=useState<Row>({}),[filter,setFilter]=useState('ALL'),[registry,setRegistry]=useState<Row|null>(null);
 
  function signOut(){setToken('');setData(null);setReview(null);setPhotos({})}
  async function api(path:string,body?:unknown,t=token){
@@ -80,14 +82,13 @@ export default function Page(){
    <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label>
    <button className="primary wide" disabled={busy}>{busy?'Ingresando…':'Ingresar'}</button>
   </form>
-  <About/>
- </main>;
+  </main>;
 
  return <div className="shell">
   <aside className="sidebar">
    <div className="brand"><div className="logo small" aria-hidden="true">M</div><div><strong>MoviWallet</strong><span>Administración</span></div></div>
    <nav aria-label="Secciones">
-    {TABS.map(([key,label,icon])=><button key={key} className="navitem" aria-pressed={tab===key} onClick={()=>setTab(key)}>
+    {TABS.map(([key,label,icon])=><button key={key} className="navitem" aria-pressed={tab===key} onClick={()=>{setTab(key);if(key==='registry'&&!registry)run(async()=>setRegistry(await api('/admin/registry')))}}>
      <span aria-hidden="true">{icon}</span><span>{label}</span>{key==='applications'&&pending>0&&<span className="count" aria-label={pending+' pendientes'}>{pending}</span>}
     </button>)}
    </nav>
@@ -113,7 +114,7 @@ export default function Page(){
        <td><strong>{r.name}</strong><small>{r.email}</small></td>
        <td>{KIND[r.kind]??r.kind}<small>N.º {r.document_ref}</small></td>
        <td>{r.evidence}{r.photos&&<small>📎 Incluye fotos</small>}</td>
-       <td><Badge status={r.effective_status}/>{r.reason&&<small>{r.reason}</small>}</td>
+       <td><Badge status={r.effective_status}/>{r.reason&&<small>{r.reason}</small>}<small>{SOURCE[r.provider]??''}</small></td>
        <td>{r.expires_at?new Date(r.expires_at).toLocaleDateString('es-PE'):'—'}</td>
        <td>{['PENDING','APPROVED'].includes(r.status)&&<button className="primary" disabled={busy} onClick={()=>{setPhotos({});setReview(r);setReason('')}}>Revisar</button>}</td>
       </tr>)}</tbody>
@@ -169,10 +170,24 @@ export default function Page(){
      <tbody>{data.audit.map((r:Row)=><tr key={r.id}><td>{date(r.created_at)}</td><td>{AUDIT[r.action]??r.action}</td><td><code>{r.actor_id}</code></td><td>{r.detail}</td></tr>)}</tbody>
     </table></div>}
 
+
+    {tab==='registry'&&registry&&<>
+     <h2>Identidad</h2>
+     <div className="table"><table><thead><tr><th>DNI</th><th>Nombres</th><th>Apellidos</th><th>Nacimiento</th></tr></thead>
+      <tbody>{registry.identidad.map((r:Row)=><tr key={r.dni}><td>{r.dni}</td><td>{r.nombres}</td><td>{r.apellido_paterno} {r.apellido_materno}</td><td>{new Date(r.nacimiento).toLocaleDateString('es-PE',{timeZone:'UTC'})}</td></tr>)}</tbody></table></div>
+     <h2>Matrícula de estudiantes</h2>
+     <div className="table"><table><thead><tr><th>DNI</th><th>Nivel</th><th>Institución</th><th>Código</th><th>Vence</th></tr></thead>
+      <tbody>{registry.estudiantes.map((r:Row)=><tr key={r.dni+r.nivel}><td>{r.dni}</td><td>{KIND[r.nivel]}</td><td>{r.institucion}</td><td>{r.codigo}</td><td>{new Date(r.vence).toLocaleDateString('es-PE',{timeZone:'UTC'})}</td></tr>)}</tbody></table></div>
+     <h2>Policía en actividad</h2>
+     <div className="table"><table><thead><tr><th>DNI</th><th>Carné</th><th>Grado</th><th>Estado</th></tr></thead>
+      <tbody>{registry.pnp.map((r:Row)=><tr key={r.dni}><td>{r.dni}</td><td>{r.carne}</td><td>{r.grado}</td><td>{r.en_actividad?<span className="badge ok">✔ En actividad</span>:<span className="badge bad">✖ En retiro</span>}</td></tr>)}</tbody></table></div>
+     <h2>CONADIS</h2>
+     <div className="table"><table><thead><tr><th>DNI</th><th>Carné</th><th>Grado</th><th>Vence</th></tr></thead>
+      <tbody>{registry.conadis.map((r:Row)=><tr key={r.dni}><td>{r.dni}</td><td>{r.carne}</td><td>{r.grado.charAt(0)+r.grado.slice(1).toLowerCase()}</td><td>{new Date(r.vence).toLocaleDateString('es-PE',{timeZone:'UTC'})}</td></tr>)}</tbody></table></div>
+    </>}
     {tab!=='applications'&&Array.isArray(data[tab])&&data[tab].length===0&&<p className="empty">Aún no hay registros.</p>}
    </section>}
-   <About/>
-  </main>
+   </main>
 
   {review&&<div className="modal" role="dialog" aria-modal="true" aria-labelledby="review-title"><form className="card" onSubmit={e=>e.preventDefault()}>
    <h2 id="review-title">Revisar: {KIND[review.kind]??review.kind}</h2>
@@ -185,6 +200,7 @@ export default function Page(){
    {review.photos&&photos.id!==review.id&&<button type="button" className="secondary" onClick={()=>run(async()=>setPhotos({id:review.id,...await api('/admin/photos/'+review.id)}))}>Ver fotografías</button>}
    {photos.id===review.id&&<div className="photos">{['documentPhoto','portrait'].map(k=>photos[k]&&<figure key={k}><img alt={k==='portrait'?'Foto del rostro':'Foto del documento'} src={'data:image/jpeg;base64,'+photos[k]}/><figcaption>{k==='portrait'?'Rostro':'Documento'}</figcaption></figure>)}</div>}
    <label>Motivo de la decisión<textarea required minLength={5} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Ej.: Datos legibles y vigentes"/><small>La persona verá este motivo en su app.</small></label>
+   {review.provider&&<p className="muted">Origen: {SOURCE[review.provider]??review.provider}</p>}
    {review.status==='PENDING'&&<label>Vigencia hasta<input type="date" value={expiry} onChange={e=>setExpiry(e.target.value)}/></label>}
    <div className="actions">
     {(review.status==='PENDING'?['APPROVED','REJECTED']:['REVOKED']).map(status=><button key={status} className={status==='APPROVED'?'primary':'danger'} disabled={busy||reason.trim().length<5} onClick={()=>run(async()=>{
@@ -195,10 +211,4 @@ export default function Page(){
    </div>
   </form></div>}
  </div>;
-}
-
-function About(){
- return <footer><details><summary>Acerca de esta versión</summary>
-  <p>MoviWallet 0.4 es un prototipo académico. Los saldos no son dinero real y la revisión es manual: no hay conexión con RENIEC, SUNEDU, MINEDU, PNP ni CONADIS, por lo que aprobar aquí no acredita una identidad oficial. Usa solo datos de ejemplo. La sesión del panel se guarda únicamente en la memoria de este navegador.</p>
- </details></footer>;
 }

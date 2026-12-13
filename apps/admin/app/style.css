@@ -84,6 +84,7 @@ td,th{text-align:left;padding:14px 10px;border-bottom:1px solid var(--line);vert
 th{color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.5px}
 tbody tr:hover{background:#f8f9fd}
 td.in{color:var(--ok);font-weight:700}
+.card .table+h2{margin-top:28px}
 .empty{padding:28px;text-align:center;color:var(--muted)}
 
 /* Resumen */

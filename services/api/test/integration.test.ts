@@ -2,7 +2,7 @@ import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {Pool} from 'pg';
 import {spawn,ChildProcess} from 'node:child_process';
-import {generateKeyPairSync,randomUUID,sign} from 'node:crypto';
+import {createHash,generateKeyPairSync,randomUUID,sign} from 'node:crypto';
 const pool=new Pool({connectionString:process.env.DATABASE_URL});
 const schema='movi_test_'+Date.now();let processApi:ChildProcess;let admin='',readerA='',readerB='';let logs='';
 const base='http://127.0.0.1:3002/api/v1';
@@ -117,4 +117,35 @@ test('Franja de Lima, tarifas editables y permisos',async()=>{
  assert.equal((await request('/admin/pricing',u.token,config)).code,403);
  assert.equal((await request('/admin/pricing',admin,config)).code,201);
  assert.equal((await tap(u)).body.entry.amount,300);
+});
+
+test('Padrones: aprobación automática de identidad y beneficios',async()=>{
+ // Crea la cuenta directamente en la base para no consumir el límite de intentos de /auth.
+ const reg=async(name:string,document:string)=>{const id=randomUUID(),token=randomUUID().replace(/-/g,'');
+  await pool.query(`INSERT INTO ${schema}.users(id,email,name,document,password_hash,role) VALUES($1,$2,$3,$4,'x','USER')`,[id,id+'@example.test',name,document]);
+  await pool.query(`INSERT INTO ${schema}.wallets(user_id) VALUES($1)`,[id]);
+  await pool.query(`INSERT INTO ${schema}.sessions VALUES($1,$2,now()+interval '1 hour')`,[createHash('sha256').update(token).digest('hex'),id]);
+  return token};
+ const ask=async(token:string,kind:string,documentRef:string)=>{const r=await request('/applications',token,{kind,documentRef,evidence:'Solicitud desde la prueba de padrones'});assert.equal(r.code,201,JSON.stringify(r.body));return r.body};
+ const luis=await reg('Luis Alberto Mendoza Rojas','47851236');
+ assert.equal((await ask(luis,'IDENTITY','47851236')).status,'APPROVED');
+ assert.equal((await ask(luis,'UNIVERSITARIO','SEN-88412')).status,'REJECTED');
+ assert.equal((await ask(luis,'INSTITUTO','SEN-88412')).status,'APPROVED');
+ const w=(await request('/wallet',luis)).body;assert.equal(w.identityApproved,true);assert.equal(w.profile,'INSTITUTO');
+ const other=await reg('Pedro Pérez','47851236');
+ const mismatch=await ask(other,'IDENTITY','47851236');assert.equal(mismatch.status,'REJECTED');assert.match(mismatch.reason,/nombre/);
+ const wrong=await reg('Luis Mendoza','47851236');assert.equal((await ask(wrong,'IDENTITY','12345678')).status,'REJECTED');
+ const valeria=await reg('Valeria Chávez Gutiérrez','48765432');await ask(valeria,'IDENTITY','48765432');
+ assert.match((await ask(valeria,'UNIVERSITARIO','20220877')).reason,/vencida/);
+ const jorge=await reg('Jorge Luis Castillo Núñez','46543210');await ask(jorge,'IDENTITY','46543210');
+ assert.equal((await ask(jorge,'CONADIS','CON-0101544')).status,'REJECTED');
+ const maria=await reg('María del Carmen Flores Paredes','43218765');await ask(maria,'IDENTITY','43218765');
+ assert.equal((await ask(maria,'CONADIS','CON-0098812')).status,'APPROVED');assert.equal((await request('/wallet',maria)).body.profile,'CONADIS');
+ const unknown=await reg('Persona sin padrón','11112222');assert.equal((await ask(unknown,'IDENTITY','11112222')).status,'PENDING');
+});
+
+test('Cuentas de demostración listas para presentar',async()=>{
+ const rosa=await request('/auth/login','',{email:'rosa@moviwallet.test',password:'MoviPasajero-2026'});assert.equal(rosa.code,201);
+ const w=(await request('/wallet',rosa.body.token)).body;assert.equal(w.identityApproved,true);assert.equal(w.profile,'UNIVERSITARIO');assert.equal(w.wallet.balance,2000);
+ const carlos=await request('/auth/login','',{email:'carlos@moviwallet.test',password:'MoviPasajero-2026'});assert.equal((await request('/wallet',carlos.body.token)).body.profile,'PNP');
 });
