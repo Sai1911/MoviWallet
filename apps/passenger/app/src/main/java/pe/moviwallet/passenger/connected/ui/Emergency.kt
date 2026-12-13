@@ -78,7 +78,7 @@ fun EmergencyHomeCard(state: PassengerState, actions: PassengerActions) {
 fun EmergencySection(state: PassengerState, actions: PassengerActions) {
     val advance = state.advance ?: return
     Panel {
-        SectionTitle("Pasaje de emergencia")
+        SectionTitle("Cómo funciona")
         MenuRow(Icons.AutoMirrored.Filled.DirectionsWalk, "Viaja aunque te falte saldo", "Te adelantamos tus pasajes hasta ${Texts.money(advance.optInt("limit"))}, sin intereses.")
         MenuRow(Icons.Filled.Savings, "Se paga solo", "Tu próxima recarga cubre primero lo adelantado.")
         MenuRow(Icons.Filled.EventAvailable, "Plazo de 3 días", "Si no recargas, lo cobramos a tu tarjeta. Mientras debas, no puedes enviar saldo.")

@@ -1,11 +1,17 @@
 package pe.moviwallet.passenger.connected.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Contactless
 import androidx.compose.material.icons.filled.Home
@@ -20,7 +26,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import pe.moviwallet.passenger.connected.Dialogs
+import pe.moviwallet.passenger.connected.Page
+import pe.moviwallet.passenger.connected.Tone
 import pe.moviwallet.passenger.connected.PassengerActions
 import pe.moviwallet.passenger.connected.PassengerState
 import pe.moviwallet.passenger.connected.PassengerTab
@@ -38,7 +47,7 @@ fun PassengerApp(state: PassengerState, actions: PassengerActions) {
         MoviWalletTheme {
             LaunchedEffect(state.token) {
                 if (state.token.isBlank()) {
-                    state.tab = PassengerTab.HOME; state.filter = "Todos"; state.doc = null; state.portrait = null
+                    state.tab = PassengerTab.HOME; state.page = Page.NONE; state.filter = "Todos"; state.doc = null; state.portrait = null
                     state.destination = ""; state.amountText = ""; state.receipt = null; state.confirmSend = false
                     if (state.dialog != Dialogs.RESET && state.dialog != Dialogs.HELP) state.dialog = Dialogs.NONE
                 }
@@ -49,54 +58,96 @@ fun PassengerApp(state: PassengerState, actions: PassengerActions) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SignedIn(state: PassengerState, actions: PassengerActions) {
+    val onPage = state.page != Page.NONE
+    BackHandler(enabled = onPage) { state.page = Page.NONE }
     Scaffold(
         containerColor = Movi.Background,
-        bottomBar = {
-            NavigationBar(containerColor = androidx.compose.ui.graphics.Color.White) {
-                PassengerTab.entries.forEach { tab ->
-                    val icon = when (tab) {
-                        PassengerTab.HOME -> Icons.Filled.Home
-                        PassengerTab.TRAVEL -> Icons.Filled.Contactless
-                        PassengerTab.HISTORY -> Icons.AutoMirrored.Filled.ReceiptLong
-                        PassengerTab.ACCOUNT -> Icons.Filled.Person
+        topBar = {
+            if (onPage) TopAppBar(
+                title = { Text(state.page.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }) },
+                navigationIcon = {
+                    IconButton(onClick = { state.page = Page.NONE }, modifier = Modifier.size(56.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
                     }
-                    NavigationBarItem(
-                        selected = state.tab == tab,
-                        onClick = { state.tab = tab },
-                        icon = { Icon(icon, contentDescription = null) },
-                        label = { Text(tab.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Movi.BlueDark, selectedTextColor = Movi.BlueDark,
-                            indicatorColor = Movi.InfoBg, unselectedIconColor = Movi.InkMuted, unselectedTextColor = Movi.InkMuted
-                        )
-                    )
-                }
-            }
-        }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Movi.Background, titleContentColor = Movi.Ink)
+            )
+        },
+        bottomBar = { if (!onPage) BottomNav(state) },
+        snackbarHost = { MessageHost(state, actions) }
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            TopBar(state, actions)
-            AnimatedVisibility(state.message.isNotBlank()) {
-                StatusBanner(state.message, state.tone, onClose = actions::dismissMessage)
-            }
+            if (!onPage) TopBar(state, actions)
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Movi.Blue, trackColor = Movi.InfoBg)
-            Crossfade(state.tab, label = "Sección") { tab ->
+            Crossfade(state.page to state.tab, label = "Sección") { (page, tab) ->
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    when (tab) {
-                        PassengerTab.HOME -> HomeScreen(state, actions)
-                        PassengerTab.TRAVEL -> TravelScreen(state, actions)
-                        PassengerTab.HISTORY -> HistoryScreen(state)
-                        PassengerTab.ACCOUNT -> AccountScreen(state, actions)
+                    when (page) {
+                        Page.IDENTITY -> IdentityPage(state, actions)
+                        Page.BENEFITS -> BenefitsPage(state, actions)
+                        Page.EMERGENCY -> EmergencyPage(state, actions)
+                        Page.NONE -> when (tab) {
+                            PassengerTab.HOME -> HomeScreen(state, actions)
+                            PassengerTab.TRAVEL -> TravelScreen(state, actions)
+                            PassengerTab.HISTORY -> HistoryScreen(state)
+                            PassengerTab.ACCOUNT -> AccountScreen(state, actions)
+                        }
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            // Espacio para que el aviso inferior no tape el último botón.
+            Spacer(Modifier.height(if (state.message.isNotBlank()) 88.dp else 8.dp))
         }
+    }
+}
+
+@Composable
+private fun BottomNav(state: PassengerState) {
+    NavigationBar(containerColor = androidx.compose.ui.graphics.Color.White) {
+        PassengerTab.entries.forEach { tab ->
+            val icon = when (tab) {
+                PassengerTab.HOME -> Icons.Filled.Home
+                PassengerTab.TRAVEL -> Icons.Filled.Contactless
+                PassengerTab.HISTORY -> Icons.AutoMirrored.Filled.ReceiptLong
+                PassengerTab.ACCOUNT -> Icons.Filled.Person
+            }
+            NavigationBarItem(
+                selected = state.tab == tab,
+                onClick = { state.tab = tab },
+                icon = { Icon(icon, contentDescription = null) },
+                label = { Text(tab.label, style = MaterialTheme.typography.labelMedium, maxLines = 1) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = Movi.BlueDark, selectedTextColor = Movi.BlueDark,
+                    indicatorColor = Movi.InfoBg, unselectedIconColor = Movi.InkMuted, unselectedTextColor = Movi.InkMuted
+                )
+            )
+        }
+    }
+}
+
+/**
+ * Aviso breve abajo de la pantalla (patrón snackbar de Material 3). Los de éxito o
+ * información se ocultan solos a los 6 s; los errores quedan hasta que la persona los cierra.
+ */
+@Composable
+private fun MessageHost(state: PassengerState, actions: PassengerActions) {
+    LaunchedEffect(state.message, state.tone) {
+        if (state.message.isNotBlank() && state.tone != Tone.ERROR) {
+            val shown = state.message
+            delay(6000)
+            if (state.message == shown) actions.dismissMessage()
+        }
+    }
+    AnimatedVisibility(
+        state.message.isNotBlank(),
+        enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()
+    ) {
+        StatusBanner(state.message, state.tone, onClose = actions::dismissMessage, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), elevated = true)
     }
 }
 

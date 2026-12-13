@@ -50,17 +50,17 @@ object Movi {
 }
 
 /**
- * Aviso del resultado de la última acción. Se anuncia con TalkBack (región viva),
- * lleva ícono además de color y no desaparece solo, para dar tiempo a leerlo.
+ * Aviso del resultado de la última acción. Se anuncia con TalkBack (región viva)
+ * y lleva ícono además de color.
  */
 @Composable
-fun StatusBanner(message: String, tone: Tone, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun StatusBanner(message: String, tone: Tone, onClose: () -> Unit, modifier: Modifier = Modifier, elevated: Boolean = false) {
     val (bg, ink, icon) = when (tone) {
         Tone.SUCCESS -> Triple(Movi.SuccessBg, Movi.SuccessInk, Icons.Filled.CheckCircle)
         Tone.ERROR -> Triple(Movi.ErrorBg, Movi.ErrorInk, Icons.Filled.ErrorOutline)
         Tone.INFO -> Triple(Movi.InfoBg, Movi.InfoInk, Icons.Filled.Info)
     }
-    Surface(color = bg, shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxWidth()) {
+    Surface(color = bg, shape = RoundedCornerShape(16.dp), shadowElevation = if (elevated) 6.dp else 0.dp, border = if (elevated) BorderStroke(1.dp, ink.copy(alpha = 0.25f)) else null, modifier = modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(10.dp))

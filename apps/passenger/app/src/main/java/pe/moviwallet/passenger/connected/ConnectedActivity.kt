@@ -249,7 +249,9 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
     }
 
     override fun submitApplication(kind: String, reference: String, evidence: String, onSent: () -> Unit) = task {
-        val r = api("/applications", JSONObject().put("kind", kind).put("documentRef", reference).put("evidence", evidence)
+        // El comentario es opcional para la persona; la API guarda siempre una descripción de la solicitud.
+        val detail = evidence.trim().ifBlank { "Solicitud de ${pe.moviwallet.passenger.connected.ui.Texts.benefitName(kind)} desde la app" }
+        val r = api("/applications", JSONObject().put("kind", kind).put("documentRef", reference.trim()).put("evidence", detail)
             .put("documentPhoto", state.doc).put("portrait", state.portrait))
         state.doc = null; state.portrait = null
         state.wallet = api("/wallet")
@@ -258,7 +260,7 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         when (r.optString("status")) {
             "APPROVED" -> state.say("¡Aprobado! " + r.optString("reason"), Tone.SUCCESS, MoviMood.HAPPY)
             "REJECTED" -> state.say("No pudimos aprobar tu solicitud: " + r.optString("reason"), Tone.ERROR, MoviMood.WORRIED)
-            else -> state.say("Solicitud enviada para revisión", Tone.SUCCESS, MoviMood.HAPPY)
+            else -> state.say("Recibimos tu solicitud. Verás el resultado en Mi cuenta.", Tone.SUCCESS, MoviMood.HAPPY)
         }
     }
 

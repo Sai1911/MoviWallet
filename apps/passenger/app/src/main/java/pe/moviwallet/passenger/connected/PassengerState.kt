@@ -15,6 +15,11 @@ enum class PassengerTab(val label: String) {
     HOME("Inicio"), TRAVEL("Viajar"), HISTORY("Historial"), ACCOUNT("Mi cuenta")
 }
 
+/** Pantallas que se abren encima de una pestaña, con flecha para volver. */
+enum class Page(val title: String) {
+    NONE(""), IDENTITY("Confirma tu identidad"), BENEFITS("Medio pasaje y pase libre"), EMERGENCY("Pasaje de emergencia")
+}
+
 /** Diálogos de la billetera conectada. */
 object Dialogs {
     const val NONE = ""
@@ -48,6 +53,7 @@ class PassengerState {
     var confirmSend by mutableStateOf(false)
     var receipt by mutableStateOf<JSONObject?>(null)
     var tab by mutableStateOf(PassengerTab.HOME)
+    var page by mutableStateOf(Page.NONE)
     /** Fin del pase habilitado, en SystemClock.elapsedRealtime(); 0 si está cerrado. */
     var passUntil by mutableLongStateOf(0L)
     /** true cuando el lector ya recibió la firma del pase. */
@@ -61,6 +67,12 @@ class PassengerState {
     val advance get() = wallet?.optJSONObject("advance")
     val card get() = advance?.optJSONObject("card")
     val debt get() = advance?.optInt("debt") ?: 0
+    /** Beneficio con el que se cobra hoy (NORMAL si no tiene). */
+    val profile get() = wallet?.optString("profile").orEmpty().ifBlank { "NORMAL" }
+    val applications: List<JSONObject> get() {
+        val list = wallet?.optJSONArray("applications") ?: return emptyList()
+        return (0 until list.length()).map { list.getJSONObject(it) }
+    }
 
     fun say(text: String, tone: Tone = Tone.INFO, mood: MoviMood = this.mood) {
         message = text; this.tone = tone; this.mood = mood
