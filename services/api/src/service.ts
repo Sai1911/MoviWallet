@@ -20,9 +20,18 @@ export async function hashPassword(pass:string){const salt=randomBytes(16).toStr
 async function matches(pass:string,hash:string){const [salt,hex]=hash.split(':');const key=await derive(pass,salt,64) as Buffer;return timingSafeEqual(key,Buffer.from(hex,'hex'))}
 @Injectable()
 export class WalletService implements OnModuleInit,OnModuleDestroy {
- readonly db=new Pool({connectionString:process.env.DATABASE_URL,max:10});
+ // Supabase exige TLS. DATABASE_CA (certificado de Supabase en PEM) verifica el servidor; sin él, DATABASE_SSL=require cifra sin verificar.
+ readonly db=new Pool({connectionString:process.env.DATABASE_URL,max:Number(process.env.DB_POOL_MAX??10),
+  ssl:process.env.DATABASE_CA?{ca:process.env.DATABASE_CA.replace(/\\n/g,'\n')}:process.env.DATABASE_SSL==='require'?{rejectUnauthorized:false}:undefined});
+ // DB_SCHEMA guarda las tablas fuera de "public": en Supabase, "public" se publica en su API de datos.
+ private readonly schema=z.string().regex(/^[a-z_][a-z0-9_]{0,40}$/).optional().parse(process.env.DB_SCHEMA||undefined);
  async onModuleInit(){
   if(!process.env.DATABASE_URL)throw Error('DATABASE_URL requerido');
+  if(this.schema){
+   // Se registra antes de la primera consulta: cada conexión nueva usa el esquema (PostgreSQL acepta fijarlo aunque aún no exista).
+   this.db.on('connect',c=>{c.query('SET search_path TO '+this.schema).catch(()=>{})});
+   await this.db.query('CREATE SCHEMA IF NOT EXISTS '+this.schema);
+  }
   await this.db.query(await readFile(resolve(__dirname,'../src/schema.sql'),'utf8'));
   await this.db.query(ADVANCE_SCHEMA);
   await seedRegistry(this.db);

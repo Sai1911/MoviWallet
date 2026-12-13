@@ -7,6 +7,8 @@ import {z} from 'zod';
 import {report} from './report';
 import {confirmCode,sendCode,transfer} from './features';
 import {NestExpressApplication} from '@nestjs/platform-express';
+import {existsSync} from 'node:fs';
+import {resolve} from 'node:path';
 import { WalletService,hashPassword } from './service';
 import {chargeCard,linkCard,unlinkCard} from './advance';
 @Controller('api/v1')
@@ -56,7 +58,13 @@ class ApiController {
 }
 @Catch() class Errors implements ExceptionFilter {catch(e:unknown,host:ArgumentsHost){const r=host.switchToHttp().getResponse();if(e instanceof ZodError)return r.status(400).json({message:'Datos inválidos',fields:e.issues.map(i=>i.path.join('.'))});if(e instanceof HttpException)return r.status(e.getStatus()).json(e.getResponse());console.error('API error',e instanceof Error?e.message:'unknown');return r.status(500).json({message:'Error interno. No repitas una operación financiera con otra clave.'})}}
 @Module({controllers:[ApiController],providers:[WalletService]})class AppModule{}
-async function start(){const app=await NestFactory.create<NestExpressApplication>(AppModule,{bodyParser:false});app.useBodyParser('json',{limit:'3mb'});app.use(helmet());app.enableCors({origin:process.env.ADMIN_ORIGIN??'http://localhost:3000',allowedHeaders:['Content-Type','Authorization','Idempotency-Key'],methods:['GET','POST','OPTIONS']});
+async function start(){const app=await NestFactory.create<NestExpressApplication>(AppModule,{bodyParser:false});app.useBodyParser('json',{limit:'3mb'});
+ // En la nube (Render) hay un proxy delante: se confía en él para conocer la IP real en el límite de intentos.
+ if(process.env.TRUST_PROXY==='true')app.set('trust proxy',1);
+ // Panel de administración exportado como sitio estático y servido en la misma dirección que la API.
+ const panel=process.env.ADMIN_STATIC_DIR?resolve(process.env.ADMIN_STATIC_DIR):'';
+ if(panel&&existsSync(panel)){app.use(helmet({contentSecurityPolicy:{directives:{scriptSrc:["'self'","'unsafe-inline'"],imgSrc:["'self'",'data:','blob:']}}}));app.useStaticAssets(panel,{extensions:['html']});}
+ else app.use(helmet());app.enableCors({origin:process.env.ADMIN_ORIGIN??'http://localhost:3000',allowedHeaders:['Content-Type','Authorization','Idempotency-Key'],methods:['GET','POST','OPTIONS']});
  const attempts=new Map<string,{count:number;until:number}>();app.use((req:any,res:any,next:any)=>{if(req.path.startsWith('/api/v1/auth/')){const now=Date.now();for(const[k,v]of attempts)if(v.until<now)attempts.delete(k);const key=req.ip+':'+req.path;const v=attempts.get(key)??{count:0,until:now+60000};v.count++;attempts.set(key,v);if(v.count>30)return res.status(429).json({message:'Demasiados intentos. Espera un minuto.'});}next()});
- app.useGlobalFilters(new Errors());app.enableShutdownHooks();await app.listen(Number(process.env.API_PORT??3001),'0.0.0.0');}
+ app.useGlobalFilters(new Errors());app.enableShutdownHooks();await app.listen(Number(process.env.PORT??process.env.API_PORT??3001),'0.0.0.0');}
 start().catch(e=>{console.error(e);process.exitCode=1});

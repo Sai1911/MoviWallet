@@ -1,0 +1,36 @@
+# Despliegue en Render (Blueprint). La base de datos vive en Supabase.
+# Guía: docs/despliegue-nube.md
+services:
+  - type: web
+    name: moviwallet
+    runtime: node
+    plan: free
+    region: virginia
+    buildCommand: npm ci && npm run build -w services/api && STATIC_EXPORT=true NEXT_PUBLIC_API_URL=/api/v1 npm run build -w apps/admin
+    startCommand: node services/api/dist/main.js
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL        # Cadena "Session pooler" de Supabase (Connect > Session pooler)
+        sync: false
+      - key: DATABASE_SSL
+        value: require
+      - key: DB_SCHEMA           # Tablas fuera de "public" para que la API de datos de Supabase no las publique
+        value: moviwallet
+      - key: DB_POOL_MAX
+        value: "5"
+      - key: ADMIN_EMAIL
+        value: admin@moviwallet.test
+      - key: ADMIN_PASSWORD      # La eliges tú al crear el servicio
+        sync: false
+      - key: READER_A_PASSWORD
+        generateValue: true
+      - key: READER_B_PASSWORD
+        generateValue: true
+      - key: DEMO_ACCOUNTS       # Pasajeros de presentación (rosa@, luis@...). Pon false para no crearlos.
+        value: "true"
+      - key: ADMIN_STATIC_DIR
+        value: apps/admin/out
+      - key: TRUST_PROXY
+        value: "true"

@@ -34,7 +34,7 @@ object Dialogs {
 
 /** Estado observable de la billetera conectada; lo modifica [ConnectedActivity] y lo dibujan las pantallas. */
 class PassengerState {
-    var base by mutableStateOf("http://10.0.2.2:3001")
+    var base by mutableStateOf(pe.moviwallet.passenger.BuildConfig.API_URL)
     var token by mutableStateOf("")
     var credential by mutableStateOf("")
     var accountEmail by mutableStateOf("")
