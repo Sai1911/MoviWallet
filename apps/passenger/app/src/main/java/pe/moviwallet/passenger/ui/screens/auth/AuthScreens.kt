@@ -83,6 +83,7 @@ fun LogoMark(size: Int = 64) {
 
 @Composable
 fun WelcomeScreen(onLogin: () -> Unit, onRegister: () -> Unit, onDemo: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Navy, NavyDeep, BrandBlue)))) {
         Canvas(Modifier.fillMaxSize()) {
             drawCircle(Color.White.copy(alpha = 0.06f), radius = size.width * 0.7f, center = Offset(size.width, size.height * 0.12f))
@@ -133,6 +134,9 @@ fun WelcomeScreen(onLogin: () -> Unit, onRegister: () -> Unit, onDemo: () -> Uni
                 ) { Text("Iniciar sesión", style = MaterialTheme.typography.labelLarge, fontSize = 16.sp) }
                 TextButton(onClick = onDemo, modifier = Modifier.fillMaxWidth()) {
                     Text("Explorar con cuenta demo", color = Color.White.copy(alpha = 0.9f))
+                }
+                TextButton(onClick = { context.startActivity(android.content.Intent(context, pe.moviwallet.passenger.connected.ConnectedActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Abrir billetera conectada + NFC real", color = Color.White)
                 }
             }
         }

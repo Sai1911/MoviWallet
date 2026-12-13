@@ -66,11 +66,13 @@ fun WalletScreen(vm: AppViewModel, onTopUp: () -> Unit, onTransaction: (String) 
         item {
             Column(
                 Modifier.fillMaxWidth()
-                    .background(Brush.linearGradient(listOf(Navy, BrandBlueDark, BrandBlue)), RoundedCornerShape(24.dp))
+                    .background(Brush.linearGradient(pe.moviwallet.passenger.ui.components.balanceColors(state.balanceCents)), RoundedCornerShape(24.dp))
                     .padding(22.dp)
             ) {
                 Text("Saldo disponible", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyMedium)
                 Text(state.balanceCents.soles(), color = Color.White, style = MaterialTheme.typography.headlineLarge)
+                Spacer(Modifier.height(12.dp))
+                pe.moviwallet.passenger.ui.components.BalanceIndicator(state.balanceCents)
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Stat("Recargado", topped.soles())
@@ -102,7 +104,9 @@ fun WalletScreen(vm: AppViewModel, onTopUp: () -> Unit, onTransaction: (String) 
                 TransactionRow(tx, onClick = { onTransaction(tx.id) })
             }
         }
-        item { Spacer(Modifier.height(16.dp)) }
+        item { Spacer(Modifier.height(12.dp))
+                pe.moviwallet.passenger.ui.components.BalanceIndicator(state.balanceCents)
+                Spacer(Modifier.height(16.dp)) }
     }
 }
 
