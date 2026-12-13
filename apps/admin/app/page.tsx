@@ -129,7 +129,7 @@ export default function Page(){
      <div className="table"><table>
       <thead><tr><th>Persona</th><th>Solicitud</th><th>Detalle</th><th>Estado</th><th>Vigencia</th><th><span className="sr">Acción</span></th></tr></thead>
       <tbody>{apps.map((r:Row)=><tr key={r.id}>
-       <td><strong>{r.name}</strong><small>{r.email}</small></td>
+       <td><strong>{r.name}</strong><small className="email" title={r.email}>{r.email}</small></td>
        <td>{KIND[r.kind]??r.kind}<small>N.º {r.document_ref}</small></td>
        <td>{r.evidence}{r.photos&&<small>Incluye fotos</small>}</td>
        <td><Badge status={r.effective_status}/>{r.reason&&<small>{r.reason}</small>}<small>{SOURCE[r.provider]??''}</small></td>
@@ -156,7 +156,7 @@ export default function Page(){
      {data.advances?.length?<div className="table"><table>
       <thead><tr><th>Persona</th><th>Debe</th><th>Se cobra a la tarjeta</th><th>Tarjeta</th><th>Estado</th></tr></thead>
       <tbody>{data.advances.map((r:Row)=><tr key={r.email}>
-       <td><strong>{r.name}</strong><small>{r.email}</small></td><td>{money(r.debt)}</td>
+       <td><strong>{r.name}</strong><small className="email" title={r.email}>{r.email}</small></td><td>{money(r.debt)}</td>
        <td>{r.debt_since?date(new Date(new Date(r.debt_since).getTime()+72*3600000).toISOString()):'—'}</td>
        <td>{r.brand?r.brand+' •••• '+r.last4:'—'}</td>
        <td>{r.advance_blocked?<span className="badge bad">✖ Cobro rechazado</span>:<span className="badge warn">⏳ Por pagar</span>}</td>

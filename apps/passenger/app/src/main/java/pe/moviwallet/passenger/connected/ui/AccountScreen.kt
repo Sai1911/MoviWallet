@@ -10,6 +10,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.HourglassTop
@@ -58,14 +59,26 @@ fun AccountScreen(state: PassengerState, actions: PassengerActions) {
         }
     }
 
-    state.advance?.let { advance ->
-        Panel {
-            SectionTitle("Pagos")
+    Panel {
+        SectionTitle("Pagos")
+        val card = state.card
+        if (card == null) {
+            MenuRow(Icons.Filled.CreditCard, "Vincular tarjeta", "Débito o crédito, para recargar al instante", Movi.Blue,
+                onClick = { state.message = ""; state.dialog = Dialogs.CARD }) { Chevron() }
+        } else {
+            MenuRow(Icons.Filled.CreditCard, card.optString("brand") + " •••• " + card.optString("last4"), "Vence " + card.optString("exp") + " · para recargar", Movi.SuccessInk) {
+                TextButton(onClick = actions::removeCard, enabled = !state.busy && state.debt == 0, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Quitar", color = if (state.debt == 0) Movi.ErrorInk else Movi.InkMuted)
+                }
+            }
+            if (state.debt > 0) Text("Podrás quitarla cuando pagues tu pasaje de emergencia.", style = MaterialTheme.typography.bodyMedium, color = Movi.InkMuted)
+        }
+        state.advance?.let { advance ->
             MenuRow(
                 Icons.AutoMirrored.Filled.DirectionsWalk, "Pasaje de emergencia",
                 when {
-                    state.debt > 0 -> "Debes ${Texts.money(state.debt)}"
-                    state.card != null -> "Activo · hasta ${Texts.money(advance.optInt("available"))}"
+                    state.debt > 0 -> "Debes ${Texts.moneyInline(state.debt)}"
+                    card != null && state.identityApproved -> "Disponible hasta ${Texts.moneyInline(advance.optInt("available"))}"
                     else -> "Viaja aunque te falte saldo"
                 },
                 if (state.debt > 0) Movi.WarnInk else Movi.Blue,
@@ -77,7 +90,13 @@ fun AccountScreen(state: PassengerState, actions: PassengerActions) {
     Panel {
         SectionTitle("Preferencias")
         MenuRow(Icons.Filled.TextIncrease, "Letra más grande", "Agranda los textos de la app", onClick = { actions.setLargeText(!state.largeText) }) {
-            Switch(checked = state.largeText, onCheckedChange = null)
+            Switch(
+                checked = state.largeText, onCheckedChange = null,
+                colors = SwitchDefaults.colors(
+                    uncheckedThumbColor = Movi.InkMuted, uncheckedTrackColor = Color.White, uncheckedBorderColor = Movi.InkMuted,
+                    checkedTrackColor = Movi.Blue
+                )
+            )
         }
         MenuRow(Icons.AutoMirrored.Filled.HelpOutline, "Ayuda", "Cómo funciona MoviWallet", onClick = { state.dialog = Dialogs.HELP }) { Chevron() }
         MenuRow(Icons.AutoMirrored.Filled.Logout, "Salir", "Cerrar sesión en este celular", Movi.ErrorInk, onClick = { state.dialog = Dialogs.LOGOUT })

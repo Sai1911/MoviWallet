@@ -13,6 +13,10 @@ import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -214,11 +218,12 @@ private fun CardDialog(state: PassengerState, actions: PassengerActions) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Débito o crédito. La usamos solo cuando tú recargas y, si usas el pasaje de emergencia, para cobrarlo si no recargas en 3 días.", style = MaterialTheme.typography.bodyLarge)
                 OutlinedTextField(holder, { holder = it.take(60) }, label = { Text("Nombre en la tarjeta") }, singleLine = true, shape = RoundedCornerShape(16.dp))
-                OutlinedTextField(digits.chunked(4).joinToString(" "), { number = it.filter(Char::isDigit).take(19) }, label = { Text("Número de tarjeta") },
+                OutlinedTextField(digits, { number = it.filter(Char::isDigit).take(19) }, label = { Text("Número de tarjeta") },
+                    visualTransformation = GroupDigits,
                     leadingIcon = { Icon(Icons.Filled.CreditCard, contentDescription = null) }, singleLine = true, shape = RoundedCornerShape(16.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(if (exp.length > 2) exp.take(2) + "/" + exp.drop(2) else exp, { expiry = it.filter(Char::isDigit).take(4) },
+                    OutlinedTextField(exp, { expiry = it.filter(Char::isDigit).take(4) }, visualTransformation = ExpirySlash,
                         label = { Text("Vence (MM/AA)") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     OutlinedTextField(cvv, { cvv = it.filter(Char::isDigit).take(4) }, label = { Text("CVV") }, singleLine = true,
@@ -239,4 +244,24 @@ private fun CardDialog(state: PassengerState, actions: PassengerActions) {
         },
         dismissButton = { TextButton(enabled = !state.busy, onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancelar") } }
     )
+}
+
+/** Muestra el número en grupos de 4 sin tocar lo escrito, así el cursor no salta. */
+private val GroupDigits = VisualTransformation { text ->
+    val raw = text.text
+    val out = raw.chunked(4).joinToString(" ")
+    TransformedText(AnnotatedString(out), object : OffsetMapping {
+        override fun originalToTransformed(offset: Int) = offset + (if (offset == 0) 0 else (offset - 1) / 4)
+        override fun transformedToOriginal(offset: Int) = (offset - offset / 5).coerceIn(0, raw.length)
+    })
+}
+
+/** Muestra MM/AA agregando la barra solo en pantalla. */
+private val ExpirySlash = VisualTransformation { text ->
+    val raw = text.text
+    val out = if (raw.length > 2) raw.take(2) + "/" + raw.drop(2) else raw
+    TransformedText(AnnotatedString(out), object : OffsetMapping {
+        override fun originalToTransformed(offset: Int) = if (offset > 2 && raw.length > 2) offset + 1 else offset
+        override fun transformedToOriginal(offset: Int) = (if (offset > 2 && raw.length > 2) offset - 1 else offset).coerceIn(0, raw.length)
+    })
 }

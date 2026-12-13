@@ -32,7 +32,7 @@ fun EmergencyHomeCard(state: PassengerState, actions: PassengerActions) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Pasaje de emergencia pausado", style = MaterialTheme.typography.titleMedium, color = Movi.ErrorInk)
-                    Text("Tu tarjeta rechazó el cobro de ${Texts.money(state.debt)}. Recarga saldo o vincula otra tarjeta para volver a usarlo.",
+                    Text("Tu tarjeta rechazó el cobro de ${Texts.moneyInline(state.debt)}. Recarga saldo o vincula otra tarjeta para volver a usarlo.",
                         style = MaterialTheme.typography.bodyLarge, color = Movi.ErrorInk)
                 }
             }
@@ -43,7 +43,7 @@ fun EmergencyHomeCard(state: PassengerState, actions: PassengerActions) {
                 IconBubble(Icons.Filled.EventAvailable, Movi.WarnInk, 44.dp, Color.White)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Debes ${Texts.money(state.debt)} de tu pasaje de emergencia", style = MaterialTheme.typography.titleMedium, color = Movi.WarnInk)
+                    Text("Debes ${Texts.moneyInline(state.debt)} de tu pasaje de emergencia", style = MaterialTheme.typography.titleMedium, color = Movi.WarnInk)
                     Text("Se paga solo con tu próxima recarga. Si no recargas, el ${Texts.dueDate(advance.optString("dueAt"))} se cobra a tu ${cardName(state)}.",
                         style = MaterialTheme.typography.bodyLarge, color = Movi.WarnInk)
                 }
@@ -54,7 +54,7 @@ fun EmergencyHomeCard(state: PassengerState, actions: PassengerActions) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Shield, contentDescription = null, tint = Movi.SuccessInk)
                 Spacer(Modifier.width(10.dp))
-                Text("Pasaje de emergencia activo: hasta ${Texts.money(advance.optInt("available"))} si te falta saldo.",
+                Text("Pasaje de emergencia activo: hasta ${Texts.moneyInline(advance.optInt("available"))} si te falta saldo.",
                     style = MaterialTheme.typography.bodyLarge, color = Movi.SuccessInk)
             }
         }
@@ -79,7 +79,7 @@ fun EmergencySection(state: PassengerState, actions: PassengerActions) {
     val advance = state.advance ?: return
     Panel {
         SectionTitle("Cómo funciona")
-        MenuRow(Icons.AutoMirrored.Filled.DirectionsWalk, "Viaja aunque te falte saldo", "Te adelantamos tus pasajes hasta ${Texts.money(advance.optInt("limit"))}, sin intereses.")
+        MenuRow(Icons.AutoMirrored.Filled.DirectionsWalk, "Viaja aunque te falte saldo", "Te adelantamos tus pasajes hasta ${Texts.moneyInline(advance.optInt("limit"))}, sin intereses.")
         MenuRow(Icons.Filled.Savings, "Se paga solo", "Tu próxima recarga cubre primero lo adelantado.")
         MenuRow(Icons.Filled.EventAvailable, "Plazo de 3 días", "Si no recargas, lo cobramos a tu tarjeta. Mientras debas, no puedes enviar saldo.")
         when {
@@ -88,12 +88,12 @@ fun EmergencySection(state: PassengerState, actions: PassengerActions) {
             else -> {
                 MenuRow(Icons.Filled.CreditCard, cardName(state)!!, "Vence " + state.card!!.optString("exp"), Movi.SuccessInk)
                 Text(
-                    if (state.debt > 0) "Debes ${Texts.money(state.debt)}. Disponible: ${Texts.money(advance.optInt("available"))}."
-                    else "Disponible: ${Texts.money(advance.optInt("available"))}.",
+                    if (state.debt > 0) "Debes ${Texts.moneyInline(state.debt)}. Disponible: ${Texts.moneyInline(advance.optInt("available"))}."
+                    else "Disponible: ${Texts.moneyInline(advance.optInt("available"))}.",
                     style = MaterialTheme.typography.titleMedium, color = Movi.Ink
                 )
                 if (state.debt > 0) BigButton("Pagar ahora con mi tarjeta", onClick = actions::payAdvance, enabled = !state.busy, icon = Icons.Filled.CreditCard)
-                else SoftButton("Quitar tarjeta", onClick = actions::removeCard, enabled = !state.busy, icon = Icons.Filled.CreditCardOff, ink = Movi.ErrorInk)
+
             }
         }
     }
@@ -103,6 +103,6 @@ fun EmergencySection(state: PassengerState, actions: PassengerActions) {
 fun emergencyHint(state: PassengerState): String? {
     val a = state.advance ?: return null
     if (state.card == null || a.optBoolean("blocked") || a.optInt("available") <= 0) return null
-    return "Si tu saldo no alcanza, usamos tu pasaje de emergencia (hasta ${Texts.money(a.optInt("available"))})."
+    return "Si tu saldo no alcanza, usamos tu pasaje de emergencia (hasta ${Texts.moneyInline(a.optInt("available"))})."
 }
 

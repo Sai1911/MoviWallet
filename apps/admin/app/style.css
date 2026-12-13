@@ -11,6 +11,8 @@ h1{font-size:28px;line-height:1.2;margin:0 0 4px;letter-spacing:-.5px}
 h2{font-size:22px;margin:0 0 12px}
 .muted{color:var(--muted);margin:0}
 small{display:block;color:var(--muted);margin-top:4px;overflow-wrap:anywhere;font-size:14px}
+/* Correos: una sola línea con puntos suspensivos; el completo aparece al pasar el mouse. */
+small.email{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:230px}
 code{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 

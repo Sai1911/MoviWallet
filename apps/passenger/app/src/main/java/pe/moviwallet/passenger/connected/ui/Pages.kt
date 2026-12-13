@@ -11,6 +11,8 @@ import androidx.compose.material.icons.filled.Accessible
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.LocalPolice
@@ -86,13 +88,15 @@ fun BenefitsPage(state: PassengerState, actions: PassengerActions) {
     var kind by rememberSaveable { mutableStateOf("") }
     var reference by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
-    val busyKinds = state.applications.filter { it.optString("effective_status") in setOf("PENDING", "APPROVED") }.map { it.optString("kind") }.toSet()
+    val statusOf = state.applications.filter { it.optString("effective_status") in setOf("PENDING", "APPROVED") }
+        .associate { it.optString("kind") to it.optString("effective_status") }
 
     Panel {
         SectionTitle("¿Cuál te corresponde?")
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             benefits.forEach { b ->
-                val taken = b.kind in busyKinds
+                val status = statusOf[b.kind]
+                val taken = status != null
                 val selected = kind == b.kind
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -101,13 +105,17 @@ fun BenefitsPage(state: PassengerState, actions: PassengerActions) {
                     modifier = Modifier.fillMaxWidth().selectable(selected = selected, enabled = !taken, onClick = { kind = b.kind; reference = "" }, role = Role.RadioButton)
                 ) {
                     Row(Modifier.heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconBubble(b.icon, if (taken) Movi.InkMuted else b.tint, 40.dp)
+                        IconBubble(b.icon, b.tint, 40.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(Texts.benefitName(b.kind), style = MaterialTheme.typography.titleMedium, color = Movi.Ink)
-                            Text(if (taken) "Ya lo tienes o está en revisión" else Texts.benefitHint(b.kind), style = MaterialTheme.typography.bodyMedium, color = Movi.InkMuted)
+                            Text(Texts.benefitHint(b.kind), style = MaterialTheme.typography.bodyMedium, color = Movi.InkMuted)
                         }
-                        RadioButton(selected = selected, onClick = null, enabled = !taken)
+                        when (status) {
+                            "APPROVED" -> StatusChip("Activo", Movi.SuccessInk, Movi.SuccessBg, Icons.Filled.CheckCircle)
+                            "PENDING" -> StatusChip("En revisión", Movi.WarnInk, Movi.WarnBg, Icons.Filled.HourglassTop)
+                            else -> RadioButton(selected = selected, onClick = null)
+                        }
                     }
                 }
             }

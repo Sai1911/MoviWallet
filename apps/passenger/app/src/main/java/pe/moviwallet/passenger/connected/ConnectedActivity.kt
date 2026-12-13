@@ -189,6 +189,8 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         state.pending = null; pendingKey = ""; save()
         state.wallet = api("/wallet")
         val repaid = result.optInt("repaid")
+        // Tras cobrar, el monto se deselecciona para que un segundo toque no repita la recarga.
+        if (result.optString("status") == "APPROVED") state.topupAmount = 0
         if (result.optString("status") == "APPROVED" && repaid > 0)
             state.say("Recarga aprobada. Usamos S/ %.2f para pagar tu pasaje de emergencia.".format(java.util.Locale.US, repaid / 100.0), Tone.SUCCESS, MoviMood.HAPPY)
         else if (result.optString("status") == "APPROVED") state.say("Recarga aprobada", Tone.SUCCESS, MoviMood.HAPPY)

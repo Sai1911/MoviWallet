@@ -14,6 +14,9 @@ object Texts {
     private val hour = DateTimeFormatter.ofPattern("h:mm a", spanish)
 
     fun money(cents: Int) = "S/ %.2f".format(Locale.US, cents / 100.0)
+    /** Monto dentro de una frase: el espacio no se parte, así «S/» no queda solo al final de una línea. */
+    fun moneyInline(cents: Int) = money(cents).replace(' ', '\u00A0')
+    private fun keepTime(s: String) = s.replace(Regex("[\\s\\u00A0\\u202F]([ap])\\.[\\s\\u00A0\\u202F]?m\\."), "\u00A0$1.\u00A0m.")
 
     /** true si el movimiento suma saldo. */
     fun isIncome(e: JSONObject) = e.optString("type") in listOf("TOPUP", "RECEIVED")
@@ -39,9 +42,9 @@ object Texts {
         else -> "Envíos y recibidos"
     }
 
-    fun date(iso: String): String = runCatching { Instant.parse(iso).atZone(lima).format(dateTime) }.getOrDefault(iso)
+    fun date(iso: String): String = runCatching { keepTime(Instant.parse(iso).atZone(lima).format(dateTime)) }.getOrDefault(iso)
 
-    fun hour(instant: Instant): String = instant.atZone(lima).format(hour)
+    fun hour(instant: Instant): String = keepTime(instant.atZone(lima).format(hour))
 
     fun benefitName(kind: String) = when (kind) {
         "IDENTITY" -> "Documento de identidad"

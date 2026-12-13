@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import pe.moviwallet.passenger.connected.Dialogs
 import pe.moviwallet.passenger.connected.Page
@@ -132,7 +133,7 @@ private fun BottomNav(state: PassengerState) {
                 selected = state.tab == tab,
                 onClick = { state.tab = tab },
                 icon = { Icon(icon, contentDescription = null) },
-                label = { Text(tab.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) },
+                label = { NavLabel(tab.label, if (state.tab == tab) Movi.BlueDark else Movi.InkMuted) },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = Movi.BlueDark, selectedTextColor = Movi.BlueDark,
                     indicatorColor = Movi.InfoBg, unselectedIconColor = Movi.InkMuted, unselectedTextColor = Movi.InkMuted
@@ -144,20 +145,30 @@ private fun BottomNav(state: PassengerState) {
 
 @Composable
 private fun RowScope.PayButton(selected: Boolean, onClick: () -> Unit) {
-    Column(
+    // Misma altura de etiqueta que los demás destinos: ícono arriba, texto a 50 dp del borde.
+    Box(
         Modifier.weight(1f).height(80.dp)
             .selectable(selected = selected, onClick = onClick, role = Role.Tab)
-            .semantics { contentDescription = "Pagar pasaje" },
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+            .semantics(mergeDescendants = true) { contentDescription = "Pagar pasaje" }
     ) {
         Surface(
             shape = CircleShape, color = if (selected) Movi.BlueDark else Movi.Blue, shadowElevation = 6.dp,
-            modifier = Modifier.size(60.dp).offset(y = (-6).dp)
+            modifier = Modifier.size(52.dp).align(Alignment.TopCenter).offset(y = (-6).dp)
         ) {
-            Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Contactless, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp)) }
+            Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Contactless, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp)) }
         }
-        Text("Pagar", style = MaterialTheme.typography.labelMedium, color = if (selected) Movi.BlueDark else Movi.Ink, maxLines = 1, modifier = Modifier.offset(y = (-4).dp))
+        NavLabel("Pagar", if (selected) Movi.BlueDark else Movi.Ink, Modifier.align(Alignment.TopCenter).padding(top = 50.dp))
     }
+}
+
+/** Etiqueta de la barra: se achica sola si la letra es grande, para no cortarse ni tocar el borde. */
+@Composable
+private fun NavLabel(text: String, color: Color, modifier: Modifier = Modifier) {
+    val style = MaterialTheme.typography.labelMedium
+    androidx.compose.foundation.text.BasicText(
+        text, modifier = modifier.padding(horizontal = 2.dp), style = style.copy(color = color), maxLines = 1,
+        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = style.fontSize)
+    )
 }
 
 /**

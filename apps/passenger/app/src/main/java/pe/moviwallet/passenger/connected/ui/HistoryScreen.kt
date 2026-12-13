@@ -1,8 +1,6 @@
 package pe.moviwallet.passenger.connected.ui
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
@@ -11,10 +9,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import pe.moviwallet.passenger.connected.PassengerState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HistoryScreen(state: PassengerState) {
     Text("Toca un movimiento para ver su comprobante.", style = MaterialTheme.typography.bodyLarge, color = Movi.InkMuted)
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Los filtros pasan a una segunda línea si no caben: ninguno queda cortado.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Todos", "Recargas", "Viajes", "Envíos y recibidos").forEach { label ->
             val selected = state.filter == label
             FilterChip(

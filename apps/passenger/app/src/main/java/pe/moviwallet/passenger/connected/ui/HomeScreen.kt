@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.Contactless
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 import pe.moviwallet.passenger.connected.Dialogs
+import pe.moviwallet.passenger.connected.Page
 import pe.moviwallet.passenger.connected.PassengerActions
 import pe.moviwallet.passenger.connected.PassengerState
 import pe.moviwallet.passenger.connected.PassengerTab
@@ -42,11 +44,13 @@ fun HomeScreen(state: PassengerState, actions: PassengerActions) {
 
     EmergencyHomeCard(state, actions)
 
-    // Accesos directos: lo que no está ya en el botón central «Pagar».
+    // Accesos directos: lo que no está ya en la barra de abajo.
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        QuickAction(Icons.Filled.AddCard, "Recargar", Movi.SuccessInk, Modifier.weight(1f), enabled = wallet != null) { state.tab = PassengerTab.TOPUP }
         QuickAction(Icons.AutoMirrored.Filled.Send, "Enviar saldo", Color(0xFF6B3FD6), Modifier.weight(1f), enabled = !state.busy && state.pending == null && wallet != null) {
             state.message = ""; state.dialog = Dialogs.SEND
+        }
+        QuickAction(Icons.Filled.School, "Beneficios", Color(0xFFB45309), Modifier.weight(1f), enabled = wallet != null) {
+            state.message = ""; state.page = if (state.identityApproved) Page.BENEFITS else Page.IDENTITY
         }
     }
 

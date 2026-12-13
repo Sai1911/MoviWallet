@@ -89,7 +89,7 @@ fun TopupScreen(state: PassengerState, actions: PassengerActions) {
     Panel(color = Movi.InfoBg) {
         val balance = state.balance ?: 0
         val repay = minOf(state.debt, if (valid) amount else 0)
-        SummaryLine("Recargas", if (valid) Texts.money(amount) else "—")
+        SummaryLine("Monto", if (valid) Texts.money(amount) else "—")
         if (repay > 0) SummaryLine("Paga tu pasaje de emergencia", "− " + Texts.money(repay))
         SummaryLine("Tu saldo quedará en", if (valid) Texts.money(balance + amount - repay) else "—", strong = true)
         BigButton(

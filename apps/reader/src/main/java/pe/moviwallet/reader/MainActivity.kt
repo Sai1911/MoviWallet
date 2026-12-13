@@ -47,16 +47,27 @@ class MainActivity:ComponentActivity(),NfcAdapter.ReaderCallback {
     private var challenge by mutableStateOf<JSONObject?>(null)
     private var pending by mutableStateOf<JSONObject?>(null)
     private val prefs by lazy { getSharedPreferences("reader_pending",MODE_PRIVATE) }
+    private val session by lazy { ReaderSession(this) }
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         pending=prefs.getString("pending",null)?.let { runCatching {JSONObject(it)}.getOrNull() }
         pending?.let {base=it.getString("base");email=it.getString("email")}
+        // Si Android cerró la app, recupera la sesión cifrada para no pedir la contraseña otra vez.
+        if (savedInstanceState == null && pending == null) session.load().takeIf { it.has("token") }?.let {
+            base = it.optString("base", base); email = it.optString("email", email)
+            token = it.optString("token"); operator = it.optString("operator")
+        }
         savedInstanceState?.let {
             // Conserva la sesión del lector si Android recrea la pantalla (pantalla dividida, rotación).
             if(pending==null){base=it.getString("base",base);email=it.getString("email",email)}
             token=it.getString("token","");operator=it.getString("operator","")
         }
         setContent { MaterialTheme { Screen() } }
+    }
+    override fun onStop(){
+        super.onStop()
+        if(token.isBlank()) session.clear()
+        else session.save(JSONObject().put("base",base).put("email",email).put("token",token).put("operator",operator))
     }
     override fun onSaveInstanceState(outState:Bundle){
         super.onSaveInstanceState(outState)
