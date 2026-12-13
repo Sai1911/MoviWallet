@@ -19,7 +19,8 @@ object PassKeys {
         val ks=store()
         if(!ks.containsAlias(ALIAS)) {
             val spec=KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_SIGN).setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1")).setDigests(KeyProperties.DIGEST_SHA256).setUserAuthenticationRequired(true)
-            if(Build.VERSION.SDK_INT>=30)spec.setUserAuthenticationParameters(30,KeyProperties.AUTH_BIOMETRIC_STRONG)
+            // Huella/rostro, o el PIN/patrón del celular como alternativa (Android 11+).
+            if(Build.VERSION.SDK_INT>=30)spec.setUserAuthenticationParameters(30,KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
             else { @Suppress("DEPRECATION") spec.setUserAuthenticationValidityDurationSeconds(30) }
             KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC,"AndroidKeyStore").apply { initialize(spec.build()) }.generateKeyPair()
         }

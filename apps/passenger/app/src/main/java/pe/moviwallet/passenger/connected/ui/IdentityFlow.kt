@@ -145,13 +145,15 @@ private fun ReviewStep(state: PassengerState, actions: PassengerActions, onEdit:
     val dni = state.wallet?.optString("document").orEmpty()
     Panel {
         Text("Revisa y confirma", style = MaterialTheme.typography.headlineSmall, color = Movi.Ink, modifier = Modifier.semantics { heading() })
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            PhotoFrame(state.doc, face = false, size = 90.dp)
-            PhotoFrame(state.portrait, face = true, size = 90.dp)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { onEdit(1) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cambiar DNI") }
-            TextButton(onClick = { onEdit(2) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cambiar selfie") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Top) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                PhotoFrame(state.doc, face = false, size = 96.dp)
+                TextButton(onClick = { onEdit(1) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cambiar DNI") }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                PhotoFrame(state.portrait, face = true, size = 96.dp)
+                TextButton(onClick = { onEdit(2) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cambiar selfie") }
+            }
         }
         HorizontalDivider(color = Movi.Line)
         Fact("Nombre", name)
@@ -177,13 +179,9 @@ private fun VerifyingView() {
     val checks = listOf("Revisando la foto de tu DNI", "Revisando tu selfie", "Consultando el registro de identidad")
     var done by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (done < checks.size) { delay(900); done++ } }
-    val reduced = rememberReducedMotion()
-    val pulse by rememberInfiniteTransition(label = "verificando").animateFloat(
-        1f, if (reduced) 1f else 1.08f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulso"
-    )
     Panel {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(110.dp).scale(pulse).background(Movi.InfoBg, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.padding(top = 8.dp).size(110.dp).background(Movi.InfoBg, CircleShape), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(84.dp), color = Movi.Blue, strokeWidth = 6.dp)
                 Icon(Icons.Filled.Verified, contentDescription = null, tint = Movi.Blue, modifier = Modifier.size(40.dp))
             }

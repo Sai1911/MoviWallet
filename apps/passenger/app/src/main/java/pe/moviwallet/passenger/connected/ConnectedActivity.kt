@@ -34,11 +34,26 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
 
     private val documentPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { photo(it, false) } }
     private val portraitPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { photo(it, true) } }
-    private val documentCamera = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { b -> b?.let { cameraPhoto(it, false) } }
-    private val selfieCamera = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { b -> b?.let { cameraPhoto(it, true) } }
+    /** Foto en tamaño completo (no la miniatura) guardada en un archivo temporal privado. */
+    private var shotUri: android.net.Uri? = null
+    private val documentCamera = registerForActivityResult(CameraShot(front = false)) { ok -> shotUri?.takeIf { ok }?.let { photo(it, false) } }
+    private val selfieCamera = registerForActivityResult(CameraShot(front = true)) { ok -> shotUri?.takeIf { ok }?.let { photo(it, true) } }
+    private fun newShot(): android.net.Uri {
+        val dir = java.io.File(cacheDir, "fotos").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val file = java.io.File(dir, "foto-${UUID.randomUUID()}.jpg")
+        return androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fotos", file).also { shotUri = it }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        shotUri?.let { outState.putString("shot", it.toString()) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Si Android cerró la app mientras estaba abierta la cámara, recupera dónde iba la foto.
+        savedInstanceState?.getString("shot")?.let { shotUri = android.net.Uri.parse(it) }
         session = SecureSession(this)
         val saved = session.load()
         state.base = saved.optString("base", state.base)
@@ -114,15 +129,6 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
             val bytes = java.io.ByteArrayOutputStream()
             try { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 78, bytes) } finally { bitmap.recycle() }
             require(bytes.size() <= 800000) { "La foto es muy pesada. Elige una más pequeña." }
-            android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
-        }
-        if (face) state.portrait = data else state.doc = data
-    }
-
-    private fun cameraPhoto(bitmap: android.graphics.Bitmap, face: Boolean) = task {
-        val data = withContext(Dispatchers.IO) {
-            val bytes = java.io.ByteArrayOutputStream()
-            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bytes)
             android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
         }
         if (face) state.portrait = data else state.doc = data
@@ -213,8 +219,30 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         if (p.has("email")) transfer(p) else topup(p.optInt("amount", 1000))
     }
 
-    override fun bind() = task {
-        val publicKey = PassKeys.publicKey()
+    /** Formas de confirmar el pago: huella o rostro; en Android 11+ también el PIN o patrón del celular. */
+    private val authenticators get() =
+        if (android.os.Build.VERSION.SDK_INT >= 30) BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        else BiometricManager.Authenticators.BIOMETRIC_STRONG
+
+    private fun lockReady(): Boolean {
+        if (BiometricManager.from(this).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS) return true
+        state.say("Para proteger tus pagos, registra una huella o un bloqueo de pantalla (PIN o patrón). Te llevamos a los ajustes.", Tone.ERROR, MoviMood.WORRIED)
+        val enroll = if (android.os.Build.VERSION.SDK_INT >= 30)
+            android.content.Intent(android.provider.Settings.ACTION_BIOMETRIC_ENROLL).putExtra(android.provider.Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED, authenticators)
+        else android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)
+        runCatching { startActivity(enroll) }.onFailure { runCatching { startActivity(android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) } }
+        return false
+    }
+
+    override fun bind() {
+        if (!lockReady()) return
+        bindNow()
+    }
+
+    private fun bindNow() = task {
+        val publicKey = runCatching { PassKeys.publicKey() }.getOrElse {
+            error("No pudimos proteger este celular. Revisa que tengas una huella o un bloqueo de pantalla y vuelve a intentarlo.")
+        }
         val r = api("/credentials", JSONObject().put("publicKey", publicKey))
         state.credential = r.getString("id"); save()
         state.wallet = api("/wallet")
@@ -225,9 +253,7 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         when {
             state.credential.isBlank() -> { state.say("Primero vincula este celular.", Tone.INFO); return }
             NfcAdapter.getDefaultAdapter(this)?.isEnabled != true -> { state.say("Activa NFC en los ajustes de tu celular para pagar acercándolo al lector.", Tone.ERROR, MoviMood.WORRIED); return }
-            BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) != BiometricManager.BIOMETRIC_SUCCESS -> {
-                state.say("Registra tu huella o tu rostro en los ajustes del celular para proteger tus pagos.", Tone.ERROR, MoviMood.WORRIED); return
-            }
+            !lockReady() -> return
         }
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -238,14 +264,17 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
             }
             override fun onAuthenticationError(code: Int, error: CharSequence) {
                 PassGate.close(); state.passUntil = 0L
-                state.say(error.toString(), Tone.ERROR, MoviMood.WORRIED)
+                val cancelled = code in setOf(BiometricPrompt.ERROR_USER_CANCELED, BiometricPrompt.ERROR_NEGATIVE_BUTTON, BiometricPrompt.ERROR_CANCELED)
+                state.say(if (cancelled) "Pago cancelado. Tu saldo no cambió." else error.toString(), if (cancelled) Tone.INFO else Tone.ERROR, MoviMood.WORRIED)
             }
         })
-        prompt.authenticate(BiometricPrompt.PromptInfo.Builder()
+        val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle("Confirma que eres tú")
-            .setSubtitle("Usa tu huella o tu rostro para pagar el pasaje")
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-            .setNegativeButtonText("Cancelar").build())
+            .setSubtitle("Usa tu huella, tu rostro o el bloqueo de tu celular para pagar el pasaje")
+            .setAllowedAuthenticators(authenticators)
+        // Con PIN/patrón permitido, Android pone su propio botón; el «Cancelar» solo va con biometría sola.
+        if (authenticators and BiometricManager.Authenticators.DEVICE_CREDENTIAL == 0) info.setNegativeButtonText("Cancelar")
+        prompt.authenticate(info.build())
     }
 
     /** Llamado por la pantalla de viaje cuando el lector recibió la firma. */
@@ -283,8 +312,8 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
     override fun capture(face: Boolean, camera: Boolean) {
         runCatching {
             when {
-                camera && face -> selfieCamera.launch(null)
-                camera -> documentCamera.launch(null)
+                camera && face -> selfieCamera.launch(newShot())
+                camera -> documentCamera.launch(newShot())
                 face -> portraitPicker.launch("image/*")
                 else -> documentPicker.launch("image/*")
             }
@@ -356,4 +385,16 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
 
         fun elapsed() = SystemClock.elapsedRealtime()
     }
+}
+
+/** Toma una foto completa; para la selfie pide la cámara frontal (las apps de cámara que lo admiten la abren). */
+private class CameraShot(private val front: Boolean) : ActivityResultContracts.TakePicture() {
+    override fun createIntent(context: android.content.Context, input: android.net.Uri): android.content.Intent =
+        super.createIntent(context, input).apply {
+            if (front) {
+                putExtra("android.intent.extras.CAMERA_FACING", 1)
+                putExtra("android.intent.extras.LENS_FACING_FRONT", 1)
+                putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
+            }
+        }
 }
