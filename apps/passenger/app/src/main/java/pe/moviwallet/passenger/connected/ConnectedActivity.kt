@@ -1,267 +1,487 @@
 package pe.moviwallet.passenger.connected
 
-import android.os.Bundle
-import pe.moviwallet.passenger.ui.components.*
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.draw.scale
+import android.content.ComponentName
 import android.nfc.NfcAdapter
 import android.nfc.cardemulation.CardEmulation
-import android.content.ComponentName
-import androidx.fragment.app.FragmentActivity
+import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.compose.setContent
-import androidx.biometric.BiometricPrompt
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
-import androidx.compose.runtime.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import pe.moviwallet.passenger.connected.ui.PassengerApp
+import pe.moviwallet.passenger.ui.components.MoviMood
 import java.util.UUID
-import pe.moviwallet.passenger.ui.theme.MoviWalletTheme
 
-class ConnectedActivity:FragmentActivity(){
- private lateinit var session:SecureSession
- private var base by mutableStateOf("http://10.0.2.2:3001")
- private var token by mutableStateOf("")
- private var credential by mutableStateOf("")
- private var wallet by mutableStateOf<JSONObject?>(null)
- private var message by mutableStateOf("")
- private var mood by mutableStateOf(MoviMood.IDLE)
- private var busy by mutableStateOf(false)
- private var pending by mutableStateOf<JSONObject?>(null)
- private var doc by mutableStateOf<String?>(null)
- private var portrait by mutableStateOf<String?>(null)
- private var dialog by mutableStateOf("")
- private var destination by mutableStateOf("")
- private var amountText by mutableStateOf("")
- private var filter by mutableStateOf("Todos")
- private var confirmSend by mutableStateOf(false)
- private val documentPicker=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()){uri->uri?.let{photo(it,false)}}
- private val portraitPicker=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()){uri->uri?.let{photo(it,true)}}
- private fun photo(uri:android.net.Uri,face:Boolean)=task{
-  val data=withContext(Dispatchers.IO){
-   val options=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
-   contentResolver.openInputStream(uri)?.use{android.graphics.BitmapFactory.decodeStream(it,null,options)}
-   require(options.outWidth>0&&options.outHeight>0){"No se pudo leer la imagen"}
-   options.inJustDecodeBounds=false
-   while(maxOf(options.outWidth,options.outHeight)/options.inSampleSize.coerceAtLeast(1)>1280)options.inSampleSize=options.inSampleSize.coerceAtLeast(1)*2
-   val bitmap=contentResolver.openInputStream(uri)?.use{android.graphics.BitmapFactory.decodeStream(it,null,options)}?:error("Selecciona otra imagen")
-   val bytes=java.io.ByteArrayOutputStream()
-   try{bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,78,bytes)}finally{bitmap.recycle()}
-   require(bytes.size()<=800000){"Selecciona una foto más pequeña"}
-   android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP)
-  }
-  if(face)portrait=data else doc=data
-  message="Foto adjunta"
- }
- private fun transfer(body:JSONObject)=task{
-  if(pending==null){pending=body;pendingKey=UUID.randomUUID().toString();save()}
-  check(pending?.has("email")==true)
-  try{api("/transfers",pending,pendingKey)}catch(e:ApiError){
-   if(e.status==400||e.status==409){pending=null;pendingKey="";save()}
-   throw e
-  }
-  pending=null;pendingKey="";save();destination="";amountText="";dialog=""
-  wallet=api("/wallet");message="Transferencia realizada";mood=MoviMood.HAPPY
- }
- private fun movement(e:JSONObject)=when(e.getString("type")){
-  "TOPUP"->"Recarga"
-  "SENT"->"Envío a "+e.optString("peer")
-  "RECEIVED"->"Recibido de "+e.optString("peer")
-  else->"Viaje "+e.optString("operator_id")
- }
- @Composable private fun actions(){
-  if(dialog.isBlank())return
-  var address by remember(dialog){mutableStateOf(if(dialog=="verify")accountEmail else "")}
-  var code by remember(dialog){mutableStateOf("")}
-  var password by remember(dialog){mutableStateOf("")}
-  val purpose=dialog
-  val amount=runCatching {amountText.trim().replace(',','.').toBigDecimal().movePointRight(2).intValueExact()}.getOrDefault(0)
-  AlertDialog(onDismissRequest={if(!busy){dialog="";confirmSend=false}},title={Text(when(purpose){"send"->"Enviar saldo";"verify"->"Verificar correo";else->"Recuperar contraseña"})},text={
-   Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
-    if(purpose=="send"){
-     if(confirmSend)Text("Vas a enviar "+money(amount)+" a "+destination+". Revisa la dirección antes de confirmar.")
-     else{
-      OutlinedTextField(destination,{destination=it.trim()},label={Text("Correo de destino")},singleLine=true)
-      OutlinedTextField(amountText,{amountText=it.take(10)},label={Text("Monto en soles")},singleLine=true)
-     }
-    }else{
-     OutlinedTextField(address,{address=it.trim()},enabled=purpose!="verify"&&!busy,label={Text("Correo de tu cuenta")},singleLine=true)
-     TextButton(enabled=!busy&&address.isNotBlank(),onClick={task{
-      api("/auth/code",JSONObject().put("email",address).put("purpose",purpose))
-      message="Si la cuenta existe, recibirás un código válido por 10 minutos. Espera un minuto antes de pedir otro."
-     }}){Text("Solicitar código")}
-     OutlinedTextField(code,{code=it.filter(Char::isDigit).take(8)},label={Text("Código de 8 dígitos")},singleLine=true)
-     if(purpose=="reset")OutlinedTextField(password,{password=it},label={Text("Nueva contraseña, mínimo 12 caracteres")},visualTransformation=PasswordVisualTransformation(),singleLine=true)
+/**
+ * Billetera conectada a la API local. Aquí vive la lógica (sesión, recargas, envíos,
+ * solicitudes y pase NFC); las pantallas están en el paquete `connected.ui`.
+ */
+class ConnectedActivity : FragmentActivity(), PassengerActions {
+    private lateinit var session: SecureSession
+    @androidx.annotation.VisibleForTesting internal val state = PassengerState()
+    private var pendingKey = ""
+    private val prefs by lazy { getSharedPreferences("passenger_preferences", MODE_PRIVATE) }
+    private val scenario = "SUCCESS"
+
+    private val documentPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { photo(it, false) } }
+    private val portraitPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { photo(it, true) } }
+    /** Foto en tamaño completo (no la miniatura) guardada en un archivo temporal privado. */
+    private var shotUri: android.net.Uri? = null
+    private val documentCamera = registerForActivityResult(CameraShot(front = false)) { ok -> shotUri?.takeIf { ok }?.let { photo(it, false) } }
+    private val selfieCamera = registerForActivityResult(CameraShot(front = true)) { ok -> shotUri?.takeIf { ok }?.let { photo(it, true) } }
+    private fun newShot(): android.net.Uri {
+        val dir = java.io.File(cacheDir, "fotos").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val file = java.io.File(dir, "foto-${UUID.randomUUID()}.jpg")
+        return androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fotos", file).also { shotUri = it }
     }
-    if(message.isNotBlank())Text(message)
-   }
-  },confirmButton={TextButton(enabled=!busy&&if(purpose=="send")amount in 1..1000000&&destination.contains("@")&&pending==null else code.length==8&&(purpose!="reset"||password.length>=12),onClick={
-   if(purpose=="send"){
-    if(confirmSend){confirmSend=false;dialog="";transfer(JSONObject().put("email",destination).put("amount",amount))}
-    else confirmSend=true
-   }else task{
-    val b=JSONObject().put("email",address).put("purpose",purpose).put("code",code)
-    if(purpose=="reset")b.put("password",password)
-    api("/auth/confirm",b);dialog=""
-    if(purpose=="verify")wallet=api("/wallet") else {credential="";save()}
-    message=if(purpose=="verify")"Correo verificado" else "Contraseña actualizada. Ingresa con la nueva contraseña."
-   }
-  }){Text(if(purpose=="send"&&!confirmSend)"Revisar" else "Confirmar")}},dismissButton={TextButton(enabled=!busy,onClick={dialog="";confirmSend=false}){Text("Cancelar")}})
- }
- private var pendingKey=""
- private var accountEmail=""
- override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);session=SecureSession(this);val saved=session.load();base=saved.optString("base",base);token=saved.optString("token");credential=saved.optString("credential");pending=saved.optJSONObject("pending");pendingKey=saved.optString("pendingKey");accountEmail=saved.optString("email");setContent { MoviWalletTheme { Screen() } };if(token.isNotBlank())refresh()}
- override fun onResume(){super.onResume();NfcAdapter.getDefaultAdapter(this)?.let { runCatching {CardEmulation.getInstance(it).setPreferredService(this,ComponentName(this,PassService::class.java))} }}
- override fun onPause(){super.onPause();NfcAdapter.getDefaultAdapter(this)?.let {runCatching {CardEmulation.getInstance(it).unsetPreferredService(this)}}}
- override fun onStop(){super.onStop();PassGate.close()}
- private fun save(){session.save(JSONObject().put("base",base).put("token",token).put("credential",credential).put("pending",pending).put("pendingKey",pendingKey).put("email",accountEmail))}
- private suspend fun api(path:String,body:JSONObject?=null,key:String?=null)=withContext(Dispatchers.IO){LocalApi.request(base,path,token,body,key)}
- private fun task(block:suspend()->Unit){if(busy)return;busy=true;message="";mood=MoviMood.IDLE;lifecycleScope.launch {try{block()}catch(e:Exception){mood=MoviMood.WORRIED;if(e is ApiError&&e.status==401){token="";wallet=null;PassGate.close();save()};message=e.message?:"No se pudo conectar"}finally{busy=false}}}
- private fun refresh()=task{wallet=api("/wallet")
-  val ids=wallet!!.getJSONArray("credentials")
-  if(credential.isNotBlank()&&(0 until ids.length()).none{val item=ids.getJSONObject(it);item.getString("id")==credential&&!item.getBoolean("revoked")}){credential="";PassGate.close();save()}
-  message="Saldo y solicitudes actualizados"}
- private fun auth(register:Boolean,name:String,document:String,email:String,password:String)=task{
-  check(pending==null||accountEmail==email.trim().lowercase()) { "Ingresa con la misma cuenta para confirmar tu operación pendiente" };val b=JSONObject().put("email",email.trim()).put("password",password);if(register)b.put("name",name.trim()).put("document",document.trim())
-  val result=api(if(register)"/auth/register" else "/auth/login",b)
-  if(result.getJSONObject("user").getString("role")!="USER") {withContext(Dispatchers.IO){LocalApi.request(base,"/auth/logout",result.getString("token"),JSONObject())};error("Utiliza una cuenta de pasajero")}
-  if(accountEmail!=email.trim().lowercase())credential="";accountEmail=email.trim().lowercase();token=result.getString("token");save();wallet=api("/wallet")
- }
- private fun topup(amount:Int,scenario:String)=task {
-  if(pending==null){pending=JSONObject().put("amount",amount).put("scenario",scenario);pendingKey=UUID.randomUUID().toString();save()}
-  val result=try{api("/topups",pending,pendingKey)}catch(e:ApiError){if(e.status==400||e.status==409){pending=null;pendingKey="";save()};throw e};pending=null;pendingKey="";save();wallet=api("/wallet");mood=if(result.optString("status")=="APPROVED")MoviMood.HAPPY else MoviMood.WORRIED;message=if(result.optString("status")=="APPROVED")"Recarga aprobada" else "Recarga rechazada, sin abono"
- }
- private fun bind()=task{val publicKey=PassKeys.publicKey();val r=api("/credentials",JSONObject().put("publicKey",publicKey));credential=r.getString("id");save();wallet=api("/wallet");message="Dispositivo vinculado. Las credenciales anteriores se revocaron."}
- private fun unlock(){
-  if(credential.isBlank()){message="Vincula primero el dispositivo";return}
-  if(NfcAdapter.getDefaultAdapter(this)?.isEnabled!=true){message="Activa NFC en un dispositivo compatible. El emulador no realiza NFC físico.";return}
-  if(BiometricManager.from(this).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG)!=BiometricManager.BIOMETRIC_SUCCESS){message="Configura una huella o biometría fuerte en los ajustes del teléfono. ";return}
-  val prompt=BiometricPrompt(this,ContextCompat.getMainExecutor(this),object:BiometricPrompt.AuthenticationCallback(){override fun onAuthenticationSucceeded(result:BiometricPrompt.AuthenticationResult){PassGate.open(credential);message="Pase habilitado 30 segundos. Mantén esta pantalla abierta y acerca el teléfono al lector."};override fun onAuthenticationError(code:Int,error:CharSequence){PassGate.close();message=error.toString()}})
-  prompt.authenticate(BiometricPrompt.PromptInfo.Builder().setTitle("Autorizar pase MoviWallet").setSubtitle("La biometría protege el pase, no verifica tu DNI").setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG).setNegativeButtonText("Cancelar").build())
- }
- @Composable private fun MoviAction(onClick:()->Unit, enabled:Boolean=true, modifier:Modifier=Modifier, content:@Composable RowScope.()->Unit) {
-  val interactions=remember { MutableInteractionSource() }
-  val pressed by interactions.collectIsPressedAsState()
-  val scale by animateFloatAsState(if(pressed&&!rememberReducedMotion())0.96f else 1f,label="Pulsación")
-  Button(onClick=onClick,enabled=enabled,modifier=modifier.scale(scale).heightIn(min=48.dp),interactionSource=interactions,contentPadding=PaddingValues(horizontal=12.dp,vertical=8.dp),content=content)
- }
- private fun benefitName(kind:String)=when(kind){
-  "IDENTITY"->"Documento de identidad"
-  "UNIVERSITARIO"->"Universitario"
-  "INSTITUTO"->"Estudiante de instituto"
-  "ESCOLAR"->"Escolar"
-  "PNP"->"Policía en actividad"
-  "CONADIS"->"Discapacidad severa (CONADIS)"
-  else->"Pasaje completo"
- }
- private fun statusName(status:String)=when(status){
-  "PENDING"->"En revisión"
-  "APPROVED"->"Aprobado"
-  "REJECTED"->"Rechazado"
-  "EXPIRED"->"Vencido"
-  "REVOKED"->"Revocado"
-  else->"Por confirmar"
- }
- @Composable private fun Screen(){
-  var register by remember { mutableStateOf(false) };var name by remember{mutableStateOf("")};var document by remember{mutableStateOf("")};var email by remember{mutableStateOf(accountEmail)};var password by remember{mutableStateOf("")};var tab by remember{mutableStateOf("Billetera")};var kind by remember{mutableStateOf("IDENTITY")};var reference by remember{mutableStateOf("")};var evidence by remember{mutableStateOf("")};val scenario="SUCCESS";var connectionSettings by remember{mutableStateOf(false)};var serviceInfo by remember{mutableStateOf(false)};var receipt by remember{mutableStateOf<JSONObject?>(null)}
-  actions()
-  Scaffold { padding-> Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-   Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-    Mascot(when{busy->MoviMood.WAITING;mood!=MoviMood.IDLE->mood;token.isBlank()->MoviMood.WAVE;else->MoviMood.IDLE},64.dp)
-    Text("MoviWallet",style=MaterialTheme.typography.headlineMedium)
-   }
-   TextButton(onClick={serviceInfo=true}){Text("Información del servicio")}
-   if(message.isNotBlank())Text(message,color=MaterialTheme.colorScheme.primary)
-   if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-   if(token.isBlank()){
-    TextButton(onClick={connectionSettings=!connectionSettings}){Text("Configurar conexión")};if(connectionSettings){OutlinedTextField(base,{base=it.trim()},label={Text("Servidor local (URL)")},modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=pending==null)}
-    if(connectionSettings)Text("Usa la dirección del servidor de tu equipo.",style=MaterialTheme.typography.bodySmall)
-    if(register){OutlinedTextField(name,{name=it},label={Text("Nombre completo")},modifier=Modifier.fillMaxWidth());OutlinedTextField(document,{document=it},label={Text("DNI, 8 dígitos")},modifier=Modifier.fillMaxWidth())}
-    OutlinedTextField(email,{email=it},label={Text("Correo")},modifier=Modifier.fillMaxWidth(),singleLine=true)
-    OutlinedTextField(password,{password=it},label={Text("Contraseña, mínimo 12 caracteres")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true)
-    MoviAction(onClick={auth(register,name,document,email,password);password=""},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(register)"Crear cuenta" else "Ingresar")}
-    TextButton(onClick={message="";dialog="reset"}){Text("Olvidé mi contraseña")}
-    TextButton(onClick={register=!register}){Text(if(register)"Ya tengo cuenta" else "Registrar cuenta")}
 
-   }else{
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){TextButton(onClick={refresh()},enabled=!busy){Text("Actualizar")};TextButton(onClick={task{check(pending==null){"Confirma primero tu operación pendiente"};api("/auth/logout",JSONObject());token="";wallet=null;credential="";session.clear()}}){Text("Salir")}}
-    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){listOf("Billetera","Identidad","Pase").forEach { t->FilterChip(selected=tab==t,onClick={tab=t},label={Text(t)}) }}
-    when(tab){
-     "Billetera"->{
-      if(wallet==null){Text(if(busy)"Consultando tu saldo…" else "Saldo no disponible. Pulsa Actualizar.")}else{pe.moviwallet.passenger.ui.components.BalanceCard(wallet!!.getJSONObject("wallet").getInt("balance"),accountEmail,benefitName(wallet!!.optString("profile")))}
-
-      Text("¿Cuánto quieres recargar?",style=MaterialTheme.typography.titleMedium)
-      Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf(500,1000,2000).forEach { amount->MoviAction(onClick={topup(amount,scenario)},enabled=!busy&&pending==null&&wallet!=null){Text(money(amount))}}}
-      OutlinedButton(enabled=!busy&&pending==null&&wallet!=null,onClick={message="";dialog="send"}){Text("Enviar saldo")}
-      if(pending?.has("email")==true){
-       Text("Hay un envío sin confirmar. Consulta su resultado antes de enviar de nuevo.")
-       MoviAction(enabled=!busy,onClick={pending?.let{transfer(it)}}){Text("Consultar envío pendiente")}
-      }else if(pending!=null){Text("Hay una recarga sin confirmar. Consulta el resultado antes de volver a recargar.");MoviAction(onClick={topup(1000,scenario)},enabled=!busy){Text("Consultar recarga pendiente")}}
-      Text("Historial",style=MaterialTheme.typography.titleLarge)
-      androidx.compose.foundation.lazy.LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-       items(4){index->val label=listOf("Todos","Recargas","Viajes","Envíos y recibidos")[index]
-        FilterChip(selected=filter==label,onClick={filter=label},label={Text(label)})}
-      }
-      val entries=wallet?.optJSONArray("entries");if(entries==null||entries.length()==0)Text("Todavía no hay movimientos.")
-      for(i in 0 until (entries?.length()?:0)){val e=entries!!.getJSONObject(i);if(filter!=when(e.getString("type")){"TOPUP"->"Recargas";"TRIP"->"Viajes";else->"Envíos y recibidos"}&&filter!="Todos")continue;OutlinedCard(onClick={receipt=e},modifier=Modifier.fillMaxWidth()){Column(Modifier.padding(14.dp)){Text("${movement(e)} · ${money(e.getInt("amount"))}");Text("Saldo final: ${money(e.getInt("balance_after"))}")}}}
-     }
-     "Identidad"->{
-      Text(wallet?.optString("name").orEmpty(),style=MaterialTheme.typography.titleLarge)
-      Text(accountEmail)
-      if(wallet?.optBoolean("verified")==true)Text("Correo verificado") else TextButton(onClick={message="";dialog="verify"}){Text("Verificar correo")}
-      Text(if(wallet?.optBoolean("identityApproved")==true)"Documento aprobado" else "Documento pendiente de aprobación",style=MaterialTheme.typography.titleMedium)
-      Text("Solicita primero la revisión de tu documento de identidad. Después puedes solicitar un beneficio. Un administrador revisará tu solicitud y su vigencia.")
-      Column{listOf("IDENTITY","UNIVERSITARIO","INSTITUTO","ESCOLAR","PNP","CONADIS").forEach{v->FilterChip(selected=kind==v,onClick={kind=v},label={Text(benefitName(v))})}}
-      if(kind in listOf("ESCOLAR","INSTITUTO","UNIVERSITARIO")) Text("Medio pasaje · 50 % de descuento. Indica el número de tu carné o constancia de matrícula vigente.")
-      OutlinedTextField(reference,{reference=it},label={Text("Referencia del documento")},modifier=Modifier.fillMaxWidth())
-      OutlinedTextField(evidence,{evidence=it},label={Text("Detalle de la solicitud, mínimo 10 caracteres")},modifier=Modifier.fillMaxWidth())
-      Text("Usa imágenes ficticias. Solo administración puede consultar los adjuntos.")
-      OutlinedButton(enabled=!busy,onClick={if(doc==null)documentPicker.launch("image/*") else doc=null}){Text(if(doc==null)"Adjuntar documento" else "Quitar documento")}
-      OutlinedButton(enabled=!busy,onClick={if(portrait==null)portraitPicker.launch("image/*") else portrait=null}){Text(if(portrait==null)"Adjuntar retrato" else "Quitar retrato")}
-      MoviAction(onClick={task{api("/applications",JSONObject().put("kind",kind).put("documentRef",reference).put("evidence",evidence).put("documentPhoto",doc).put("portrait",portrait));doc=null;portrait=null;wallet=api("/wallet");mood=MoviMood.HAPPY;message="Solicitud enviada para revisión";reference="";evidence=""}},enabled=!busy){Text("Enviar solicitud")}
-      val list=wallet?.optJSONArray("applications");for(i in 0 until (list?.length()?:0)){val a=list!!.getJSONObject(i);Text("${benefitName(a.getString("kind"))} · ${statusName(a.getString("effective_status"))}");Text(a.optString("reason","").takeUnless{it=="null"}?:"")}
-     }
-     "Pase"->{
-      wallet?.optJSONObject("pricing")?.let{p->
-       Text("Empresa A · "+money(p.getInt("a"))+"     Empresa B · "+money(p.getInt("b")))
-       Text("Medio pasaje universitario y de instituto de "+p.getInt("start_hour")+":00 a "+p.getInt("end_hour")+":00, hora de Lima. El beneficio escolar se aplica todo el día.")
-       Text("Al cambiar de empresa antes de 120 minutos, ahorras S/ 0.50 una vez.")
-      }
-      wallet?.getJSONObject("wallet")?.let{w->
-       val started=w.optString("window_start")
-       val end=runCatching{java.time.Instant.parse(started).plusSeconds(7200)}.getOrNull()
-       if(end!=null&&end.isAfter(java.time.Instant.now())){
-        val until=end.atZone(java.time.ZoneId.of("America/Lima")).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-        Text(if(w.optBoolean("discount_used"))"Ya usaste el descuento de este periodo." else "Descuento disponible hasta las "+until+" al cambiar de empresa. Primer viaje en "+w.optString("origin_operator")+".")
-       }
-      }
-      Text("Pase NFC con biometría",style=MaterialTheme.typography.titleLarge)
-      Text("Autoriza el viaje con tu huella o reconocimiento facial y acerca el celular al lector. El pasaje se calcula según la empresa y tus beneficios.")
-      Text(if(credential.isBlank())"Dispositivo sin vincular" else "Celular vinculado")
-      MoviAction(onClick={bind()},enabled=!busy&&wallet?.optBoolean("identityApproved")==true){Text("Vincular este dispositivo")}
-      MoviAction(onClick={unlock()},enabled=!busy&&credential.isNotBlank()){Text("Autorizar pase con biometría")}
-      Text("Después del viaje, pulsa Actualizar para consultar el saldo y el comprobante. Necesitas dos teléfonos NFC y la app MoviWallet Lector.")
-      OutlinedButton(onClick={task{if(credential.isNotBlank())api("/credentials/$credential/revoke",JSONObject());PassKeys.rotate();credential="";save();wallet=api("/wallet");message="Credencial revocada. Vuelve a vincular para generar una nueva clave."}},enabled=!busy&&credential.isNotBlank()){Text("Revocar y renovar clave")}
-     }
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        shotUri?.let { outState.putString("shot", it.toString()) }
+        outState.putBoolean("locked", state.locked)
     }
-   }
-  }}
-  LaunchedEffect(token){if(token.isBlank()){tab="Billetera";filter="Todos";doc=null;portrait=null;reference="";evidence="";destination="";amountText="";receipt=null;confirmSend=false;dialog=""}}
-  if(serviceInfo)AlertDialog(onDismissRequest={serviceInfo=false},title={Text("Información del servicio")},text={Text("Las recargas de esta instalación no generan cargos bancarios. La revisión de documentos es manual, sin conexión oficial con RENIEC, SUNEDU, MINEDU, PNP o CONADIS. Utiliza datos ficticios. La biometría protege el pase en tu teléfono; no acredita tu identidad civil.\n\nNiveles de saldo: bajo, menos de S/ 5; medio, desde S/ 5 hasta S/ 9.99; óptimo, desde S/ 10. Los colores, símbolos y barras expresan el mismo nivel; no garantizan una cantidad de viajes.")},confirmButton={TextButton(onClick={serviceInfo=false}){Text("Entendido")}})
-  receipt?.let { e->AlertDialog(onDismissRequest={receipt=null},title={Text("Comprobante")},text={Text("${movement(e)}\n${e.getString("id")}\n${e.getString("created_at")}\nImporte: ${money(e.getInt("amount"))}\nDescuento de perfil: ${money(e.getInt("profile_discount"))}\nTransbordo: ${money(e.getInt("transfer_discount"))}\nSaldo después: ${money(e.getInt("balance_after"))}")},confirmButton={TextButton(onClick={receipt=null}){Text("Cerrar")}}) }
- }
- private fun money(cents:Int)="S/ %.2f".format(java.util.Locale.US,cents/100.0)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Si Android cerró la app mientras estaba abierta la cámara, recupera dónde iba la foto.
+        savedInstanceState?.getString("shot")?.let { shotUri = android.net.Uri.parse(it) }
+        session = SecureSession(this)
+        val saved = session.load()
+        state.base = saved.optString("base", state.base)
+        state.token = saved.optString("token")
+        state.credential = saved.optString("credential")
+        state.pending = saved.optJSONObject("pending")
+        pendingKey = saved.optString("pendingKey")
+        state.accountEmail = saved.optString("email")
+        // Último saldo confirmado y viajes sin conexión pendientes, para seguir funcionando sin internet.
+        state.wallet = saved.optJSONObject("wallet")
+        state.offlineQueue = saved.optJSONArray("queue")?.let { q -> (0 until q.length()).map { q.getJSONObject(it) } } ?: emptyList()
+        state.largeText = prefs.getBoolean("large_text", false)
+        // Bloqueo de la billetera: al abrir la app se pide huella, rostro o PIN (si el celular tiene uno).
+        val skipLock = packageName.endsWith(".qa") && intent.getBooleanExtra(SKIP_LOCK, false)
+        state.locked = savedInstanceState?.getBoolean("locked") ?: (state.token.isNotBlank() && !skipLock && lockAvailable())
+        setContent { PassengerApp(state, this) }
+        // Guarda cada saldo confirmado y reintenta sincronizar cada 20 s mientras falte conexión.
+        lifecycleScope.launch { androidx.compose.runtime.snapshotFlow { state.wallet }.collect { if (it != null && state.token.isNotBlank()) save() } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) {
+                    kotlinx.coroutines.delay(20_000)
+                    if ((state.offline || state.offlineQueue.isNotEmpty()) && state.signedIn && !state.locked && !state.busy) refreshWallet(silent = true)
+                }
+            }
+        }
+        if (state.token.isNotBlank()) { if (state.locked) unlockApp() else refresh() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Vuelve a bloquearse si estuvo más de un minuto en segundo plano.
+        if (stoppedAt > 0 && elapsed() - stoppedAt > 60_000 && state.signedIn && lockAvailable() && !intent.getBooleanExtra(SKIP_LOCK, false)) {
+            state.locked = true; unlockApp()
+        }
+        stoppedAt = 0L
+    }
+
+    override fun onResume() {
+        super.onResume()
+        NfcAdapter.getDefaultAdapter(this)?.let { runCatching { CardEmulation.getInstance(it).setPreferredService(this, ComponentName(this, PassService::class.java)) } }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        NfcAdapter.getDefaultAdapter(this)?.let { runCatching { CardEmulation.getInstance(it).unsetPreferredService(this) } }
+    }
+
+    private var stoppedAt = 0L
+
+    override fun onStop() {
+        super.onStop()
+        stoppedAt = elapsed()
+        PassGate.close()
+        state.passUntil = 0L
+    }
+
+    private fun save() {
+        session.save(JSONObject().put("base", state.base).put("token", state.token).put("credential", state.credential)
+            .put("pending", state.pending).put("pendingKey", pendingKey).put("email", state.accountEmail)
+            .put("wallet", state.wallet).put("queue", org.json.JSONArray(state.offlineQueue)))
+    }
+
+    private suspend fun api(path: String, body: JSONObject? = null, key: String? = null): JSONObject {
+        val result = runCatching { withContext(Dispatchers.IO) { LocalApi.request(state.base, path, state.token, body, key) } }
+        // Cualquier respuesta del servidor (aunque sea un error) confirma que hay conexión.
+        state.offline = result.exceptionOrNull() is java.io.IOException
+        return result.getOrThrow()
+    }
+
+    /** Envía los viajes pagados sin conexión. El servidor los cobra en orden y una sola vez. */
+    private suspend fun syncOffline(): Int {
+        val queue = state.offlineQueue
+        if (queue.isEmpty() || state.token.isBlank()) return 0
+        val tickets = org.json.JSONArray()
+        queue.forEach { t -> tickets.put(JSONObject().put("id", t.getString("id")).put("credentialId", t.getString("credentialId"))
+            .put("operator", t.getString("operator")).put("at", t.getLong("at")).put("signature", t.getString("signature"))) }
+        val r = api("/pay/offline", JSONObject().put("tickets", tickets))
+        val results = r.getJSONArray("results").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        val done = results.map { it.getString("id") }.toSet()
+        val charged = results.count { it.optString("status") == "APPROVED" }
+        val skipped = done.size - charged
+        state.offlineQueue = state.offlineQueue.filterNot { it.getString("id") in done }
+        save()
+        state.wallet = api("/wallet")
+        val first = when (charged) { 0 -> "No había viajes nuevos por cobrar."; 1 -> "Registramos tu viaje sin conexión."; else -> "Registramos $charged viajes sin conexión." }
+        val extra = when (skipped) { 0 -> ""; 1 -> " 1 era repetido y no se cobró."; else -> " $skipped eran repetidos y no se cobraron." }
+        state.say("$first$extra Tu saldo ya está al día.", Tone.SUCCESS, MoviMood.HAPPY)
+        return done.size
+    }
+
+    /** Pago sin conexión: firma el viaje en el celular y lo descuenta del último saldo confirmado. */
+    private fun payOffline(operator: String) {
+        val pricing = state.wallet?.optJSONObject("pricing")
+        val fare = pricing?.let { pe.moviwallet.passenger.connected.ui.Texts.fareFor(state.profile, it.optInt(operator.lowercase()), it) }
+        val available = state.estimatedBalance
+        if (fare == null || available == null) { state.say("Sin conexión no podemos cobrar todavía. Conéctate una vez para guardar tu saldo.", Tone.ERROR, MoviMood.WORRIED); return }
+        if (available < fare) {
+            state.payResult = JSONObject().put("status", "INSUFFICIENT").put("required", fare).put("balance", available).put("operator", operator).put("offline", true)
+            return
+        }
+        val now = System.currentTimeMillis()
+        // Misma regla que el servidor: dos cobros en la misma empresa en menos de 30 s son el mismo viaje.
+        val w = state.wallet?.optJSONObject("wallet")
+        val lastQueued = state.offlineQueue.lastOrNull()
+        val (lastOp, lastAt) = if (lastQueued != null) lastQueued.optString("operator") to lastQueued.optLong("at")
+            else (w?.optString("last_operator") ?: "") to (w?.optString("last_tap")?.takeIf { it.isNotBlank() && it != "null" }
+                ?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L)
+        if (lastOp == operator && kotlin.math.abs(now - lastAt) < 30_000) {
+            state.payResult = JSONObject().put("status", "REPEATED").put("operator", operator).put("offline", true)
+            return
+        }
+        val id = UUID.randomUUID().toString(); val at = now
+        val signature = android.util.Base64.encodeToString(PassKeys.sign("MW-OFF|$id|${state.credential}|$operator|$at"), android.util.Base64.NO_WRAP)
+        state.offlineQueue = state.offlineQueue + JSONObject().put("id", id).put("credentialId", state.credential).put("operator", operator)
+            .put("at", at).put("signature", signature).put("amount", fare)
+        save()
+        state.payResult = JSONObject().put("status", "APPROVED").put("offline", true).put("operator", operator)
+            .put("entry", JSONObject().put("amount", fare).put("balance_after", available - fare))
+        state.mood = MoviMood.HAPPY
+    }
+
+    /** Ejecuta una operación de red de una en una y traduce los errores a un aviso visible. */
+    private fun task(silent: Boolean = false, block: suspend () -> Unit) {
+        if (state.busy) return
+        state.busy = true
+        if (!silent) { state.message = ""; state.mood = MoviMood.IDLE }
+        lifecycleScope.launch {
+            try {
+                block()
+            } catch (e: Exception) {
+                if (e is ApiError && e.status == 401) {
+                    state.token = ""; state.wallet = null; PassGate.close(); save()
+                }
+                if (e is java.io.IOException) {
+                    // Sin conexión: el aviso fijo lo explica; aquí solo se recuerda si la persona hizo algo.
+                    if (!silent) state.say("Sin conexión. Puedes seguir pagando tus pasajes; recargas, envíos y solicitudes vuelven con internet.", Tone.INFO, MoviMood.WORRIED)
+                } else if (!silent || e is ApiError) state.say(friendlyError(e), Tone.ERROR, MoviMood.WORRIED)
+            } finally {
+                state.busy = false
+            }
+        }
+    }
+
+    private fun friendlyError(e: Exception): String = when {
+        e is ApiError && e.status == 401 -> "Tu sesión terminó. Ingresa de nuevo para continuar."
+        e is ApiError -> e.message ?: "No se pudo completar la operación. Inténtalo otra vez."
+        e is java.io.IOException -> "No pudimos conectarnos. Revisa tu internet e inténtalo otra vez."
+        else -> e.message ?: "Algo salió mal. Inténtalo otra vez."
+    }
+
+    private fun photo(uri: android.net.Uri, face: Boolean) = task {
+        val data = withContext(Dispatchers.IO) {
+            val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, options) }
+            require(options.outWidth > 0 && options.outHeight > 0) { "No pudimos leer esa imagen. Prueba con otra foto." }
+            options.inJustDecodeBounds = false
+            while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize.coerceAtLeast(1) > 1280) options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
+            val bitmap = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, options) } ?: error("Selecciona otra foto")
+            val bytes = java.io.ByteArrayOutputStream()
+            try { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 78, bytes) } finally { bitmap.recycle() }
+            require(bytes.size() <= 800000) { "La foto es muy pesada. Elige una más pequeña." }
+            android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
+        }
+        if (face) state.portrait = data else state.doc = data
+    }
+
+    private fun transfer(body: JSONObject) = task {
+        if (state.pending == null) { state.pending = body; pendingKey = UUID.randomUUID().toString(); save() }
+        check(state.pending?.has("email") == true)
+        try {
+            api("/transfers", state.pending, pendingKey)
+        } catch (e: ApiError) {
+            if (e.status == 400 || e.status == 409) { state.pending = null; pendingKey = ""; save() }
+            throw e
+        }
+        state.pending = null; pendingKey = ""; save()
+        state.destination = ""; state.amountText = ""; state.dialog = Dialogs.NONE
+        state.wallet = api("/wallet")
+        state.say("Transferencia realizada", Tone.SUCCESS, MoviMood.HAPPY)
+    }
+
+    override fun transferReviewed() {
+        val amount = parseAmount(state.amountText)
+        state.confirmSend = false
+        state.dialog = Dialogs.NONE
+        transfer(JSONObject().put("email", state.destination).put("amount", amount))
+    }
+
+    override fun refresh() = refreshWallet(silent = false)
+
+    private fun refreshWallet(silent: Boolean) = task(silent) {
+        val synced = syncOffline()
+        state.wallet = api("/wallet")
+        val ids = state.wallet!!.getJSONArray("credentials")
+        if (state.credential.isNotBlank() && !PassKeys.exists()) { state.credential = ""; save() }
+        if (state.credential.isNotBlank() && (0 until ids.length()).none { val item = ids.getJSONObject(it); item.getString("id") == state.credential && !item.getBoolean("revoked") }) {
+            state.credential = ""; PassGate.close(); save()
+        }
+        if (synced == 0 && !silent) state.say("Saldo y solicitudes actualizados", Tone.SUCCESS)
+    }
+
+    override fun auth(register: Boolean, name: String, document: String, email: String, password: String) = task {
+        val normalized = email.trim().lowercase()
+        check(state.pending == null || state.accountEmail == normalized) { "Ingresa con la misma cuenta para terminar tu operación anterior" }
+        val b = JSONObject().put("email", email.trim()).put("password", password)
+        if (register) b.put("name", name.trim()).put("document", document.trim())
+        val result = api(if (register) "/auth/register" else "/auth/login", b)
+        if (result.getJSONObject("user").getString("role") != "USER") {
+            withContext(Dispatchers.IO) { LocalApi.request(state.base, "/auth/logout", result.getString("token"), JSONObject()) }
+            error("Esta cuenta no es de pasajero. Usa tu cuenta personal.")
+        }
+        if (state.accountEmail != normalized) state.credential = ""
+        state.accountEmail = normalized
+        state.token = result.getString("token"); state.locked = false
+        save()
+        state.tab = PassengerTab.HOME
+        state.wallet = api("/wallet")
+        state.say(if (register) "¡Bienvenido a MoviWallet!" else "¡Hola de nuevo!", Tone.SUCCESS, MoviMood.WAVE)
+    }
+
+    override fun logout() = task {
+        check(state.pending == null) { "Primero termina tu operación anterior" }
+        api("/auth/logout", JSONObject())
+        state.token = ""; state.wallet = null; state.credential = ""; state.dialog = Dialogs.NONE
+        session.clear()
+    }
+
+    override fun topup(amount: Int) = task {
+        if (state.pending == null) {
+            if (state.card == null) { state.say("Vincula una tarjeta para recargar.", Tone.ERROR, MoviMood.WORRIED); return@task }
+            state.pending = JSONObject().put("amount", amount).put("source", "CARD").put("scenario", scenario); pendingKey = UUID.randomUUID().toString(); save()
+        }
+        val result = try {
+            api("/topups", state.pending, pendingKey)
+        } catch (e: ApiError) {
+            if (e.status == 400 || e.status == 409) { state.pending = null; pendingKey = ""; save() }
+            throw e
+        }
+        state.pending = null; pendingKey = ""; save()
+        state.wallet = api("/wallet")
+        val repaid = result.optInt("repaid")
+        // Tras cobrar, el monto se deselecciona para que un segundo toque no repita la recarga.
+        if (result.optString("status") == "APPROVED") state.topupAmount = 0
+        if (result.optString("status") == "APPROVED" && repaid > 0)
+            state.say("Recarga aprobada. Usamos S/ %.2f para pagar tu pasaje de emergencia.".format(java.util.Locale.US, repaid / 100.0), Tone.SUCCESS, MoviMood.HAPPY)
+        else if (result.optString("status") == "APPROVED") state.say("Recarga aprobada", Tone.SUCCESS, MoviMood.HAPPY)
+        else if (result.optString("reason") == "CARD_DECLINED") state.say("Tu tarjeta rechazó el cobro. No se recargó saldo ni se te cobró nada. Prueba con otra tarjeta.", Tone.ERROR, MoviMood.WORRIED)
+        else state.say("Recarga rechazada. No se cobró nada.", Tone.ERROR, MoviMood.WORRIED)
+    }
+
+    override fun retryPending() {
+        val p = state.pending ?: return
+        if (p.has("email")) transfer(p) else topup(p.optInt("amount", 1000))
+    }
+
+    /** Formas de confirmar el pago: huella o rostro; en Android 11+ también el PIN o patrón del celular. */
+    private val authenticators get() =
+        if (android.os.Build.VERSION.SDK_INT >= 30) BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        else BiometricManager.Authenticators.BIOMETRIC_STRONG
+
+    override fun bind() = task {
+        val publicKey = runCatching { PassKeys.publicKey() }.getOrElse {
+            error("No pudimos preparar este celular para pagar. Inténtalo otra vez.")
+        }
+        val r = api("/credentials", JSONObject().put("publicKey", publicKey))
+        state.credential = r.getString("id"); save()
+        state.wallet = api("/wallet")
+        state.say("¡Listo! Este celular ya puede pagar tus pasajes.", Tone.SUCCESS, MoviMood.HAPPY)
+    }
+
+    /**
+     * Paga el pasaje: el validador del bus emite un desafío, este celular lo firma con su llave
+     * (en el hardware) y la API cobra. La pantalla muestra el pago con NFC mientras tanto.
+     */
+    override fun pay(operator: String) {
+        if (state.credential.isBlank()) { state.say("Primero vincula este celular.", Tone.INFO); return }
+        state.payResult = null
+        task {
+            state.paying = true
+            val started = elapsed()
+            try {
+                val c = try { api("/pay/challenge", JSONObject().put("operator", operator)) } catch (e: java.io.IOException) {
+                    // Sin internet: el viaje se aprueba en el celular y se registra al volver la conexión.
+                    kotlinx.coroutines.delay((2200 - (elapsed() - started)).coerceAtLeast(600))
+                    payOffline(operator); return@task
+                }
+                val signature = android.util.Base64.encodeToString(PassKeys.sign(c.getString("payload")), android.util.Base64.NO_WRAP)
+                val r = api("/pay", JSONObject().put("challengeId", c.getString("id")).put("credentialId", state.credential).put("signature", signature), UUID.randomUUID().toString())
+                state.wallet = api("/wallet")
+                kotlinx.coroutines.delay((2200 - (elapsed() - started)).coerceAtLeast(600))
+                state.payResult = r.put("operator", operator)
+                state.mood = if (r.optString("status") == "APPROVED") MoviMood.HAPPY else MoviMood.WORRIED
+            } finally { state.paying = false }
+        }
+    }
+
+    /** ¿El celular tiene huella, rostro o PIN para proteger la billetera? */
+    private fun lockAvailable() = BiometricManager.from(this).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
+
+    override fun unlockApp() {
+        if (!lockAvailable()) { state.locked = false; return }
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { state.locked = false; refresh() }
+        })
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Desbloquea MoviWallet")
+            .setSubtitle("Usa tu huella, tu rostro o el PIN de tu celular")
+            .setAllowedAuthenticators(authenticators)
+        if (authenticators and BiometricManager.Authenticators.DEVICE_CREDENTIAL == 0) info.setNegativeButtonText("Cancelar")
+        prompt.authenticate(info.build())
+    }
+
+    override fun revoke() = task {
+        if (state.credential.isNotBlank()) api("/credentials/${state.credential}/revoke", JSONObject())
+        PassKeys.rotate()
+        state.credential = ""; state.passUntil = 0L; save()
+        state.dialog = Dialogs.NONE
+        state.wallet = api("/wallet")
+        state.say("Celular desvinculado. Vuelve a vincularlo para pagar con una clave nueva.", Tone.SUCCESS)
+    }
+
+    override fun submitApplication(kind: String, reference: String, evidence: String, onSent: () -> Unit) = task {
+        // El comentario es opcional para la persona; la API guarda siempre una descripción de la solicitud.
+        val detail = evidence.trim().ifBlank { "Solicitud de ${pe.moviwallet.passenger.connected.ui.Texts.benefitName(kind)} desde la app" }
+        val r = api("/applications", JSONObject().put("kind", kind).put("documentRef", reference.trim()).put("evidence", detail)
+            .put("documentPhoto", state.doc).put("portrait", state.portrait))
+        state.doc = null; state.portrait = null
+        state.wallet = api("/wallet")
+        onSent()
+        // La API consulta los padrones al instante; si no encuentra a la persona, pasa a revisión del equipo.
+        when (r.optString("status")) {
+            "APPROVED" -> state.say("¡Aprobado! " + r.optString("reason"), Tone.SUCCESS, MoviMood.HAPPY)
+            "REJECTED" -> state.say("No pudimos aprobar tu solicitud: " + r.optString("reason"), Tone.ERROR, MoviMood.WORRIED)
+            else -> state.say("Recibimos tu solicitud. Verás el resultado en Mi cuenta.", Tone.SUCCESS, MoviMood.HAPPY)
+        }
+    }
+
+    override fun capture(face: Boolean, camera: Boolean) {
+        runCatching {
+            when {
+                camera && face -> selfieCamera.launch(newShot())
+                camera -> documentCamera.launch(newShot())
+                face -> portraitPicker.launch("image/*")
+                else -> documentPicker.launch("image/*")
+            }
+        }.onFailure { state.say("No encontramos una cámara. Elige la foto desde tu galería.", Tone.ERROR, MoviMood.WORRIED) }
+    }
+
+    override fun clearPhoto(face: Boolean) { if (face) state.portrait = null else state.doc = null }
+
+    /** Envía DNI, foto y selfie; la pantalla muestra el avance al menos 3 s para que se pueda seguir. */
+    override fun verifyIdentity(dni: String) = task {
+        state.verifyResult = null; state.verifying = true
+        val started = elapsed()
+        try {
+            val r = api("/applications", JSONObject().put("kind", "IDENTITY").put("documentRef", dni)
+                .put("evidence", "Verificación desde la app con foto del DNI y selfie").put("documentPhoto", state.doc).put("portrait", state.portrait))
+            state.wallet = api("/wallet")
+            kotlinx.coroutines.delay((3000 - (elapsed() - started)).coerceAtLeast(0))
+            state.doc = null; state.portrait = null
+            state.verifyResult = r
+            state.mood = if (r.optString("status") == "REJECTED") MoviMood.WORRIED else MoviMood.HAPPY
+        } finally { state.verifying = false }
+    }
+
+    override fun requestCode(address: String, purpose: String) = task {
+        api("/auth/code", JSONObject().put("email", address).put("purpose", purpose))
+        state.say("Te enviamos un código a tu correo. Vence en 10 minutos. Si no llega, espera un minuto y pide otro.", Tone.INFO)
+    }
+
+    override fun confirmCode(address: String, purpose: String, code: String, password: String) = task {
+        val b = JSONObject().put("email", address).put("purpose", purpose).put("code", code)
+        if (purpose == Dialogs.RESET) b.put("password", password)
+        api("/auth/confirm", b)
+        state.dialog = Dialogs.NONE
+        if (purpose == Dialogs.VERIFY) state.wallet = api("/wallet") else { state.credential = ""; save() }
+        state.say(if (purpose == Dialogs.VERIFY) "Correo verificado" else "Contraseña actualizada. Ingresa con tu nueva contraseña.", Tone.SUCCESS, MoviMood.HAPPY)
+    }
+
+    override fun setLargeText(enabled: Boolean) {
+        state.largeText = enabled
+        prefs.edit { putBoolean("large_text", enabled) }
+    }
+
+    override fun dismissMessage() { state.message = "" }
+
+    override fun linkCard(number: String, month: Int, year: Int, cvv: String, holder: String) = task {
+        val r = api("/cards", JSONObject().put("number", number).put("expMonth", month).put("expYear", year).put("cvv", cvv).put("holder", holder))
+        state.dialog = Dialogs.NONE
+        state.wallet = api("/wallet")
+        state.say("Tarjeta ${r.optString("brand")} •••• ${r.optString("last4")} vinculada. Ya puedes recargar" +
+            (if (state.identityApproved) " y usar tu pasaje de emergencia." else "."), Tone.SUCCESS, MoviMood.HAPPY)
+    }
+
+    override fun removeCard() = task {
+        api("/cards/remove", JSONObject())
+        state.wallet = api("/wallet")
+        state.say("Tarjeta quitada. El pasaje de emergencia queda desactivado.", Tone.INFO)
+    }
+
+    override fun payAdvance() = task {
+        api("/advance/pay", JSONObject())
+        state.wallet = api("/wallet")
+        state.say("Listo, pagaste tu pasaje de emergencia con tu tarjeta.", Tone.SUCCESS, MoviMood.HAPPY)
+    }
+
+    companion object {
+        /** Convierte "3,25" o "3.25" en céntimos; 0 si no es un monto válido. */
+        fun parseAmount(text: String): Int =
+            runCatching { text.trim().replace(',', '.').toBigDecimal().movePointRight(2).intValueExact() }.getOrDefault(0)
+
+        fun elapsed() = SystemClock.elapsedRealtime()
+        /** Solo en la versión de pruebas (.qa): abre sin bloqueo para las pruebas automáticas. */
+        const val SKIP_LOCK = "skip_lock"
+    }
+}
+
+/** Toma una foto completa; para la selfie pide la cámara frontal (las apps de cámara que lo admiten la abren). */
+private class CameraShot(private val front: Boolean) : ActivityResultContracts.TakePicture() {
+    override fun createIntent(context: android.content.Context, input: android.net.Uri): android.content.Intent =
+        super.createIntent(context, input).apply {
+            if (front) {
+                putExtra("android.intent.extras.CAMERA_FACING", 1)
+                putExtra("android.intent.extras.LENS_FACING_FRONT", 1)
+                putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
+            }
+        }
 }

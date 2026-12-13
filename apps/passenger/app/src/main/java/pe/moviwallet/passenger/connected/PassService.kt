@@ -13,14 +13,16 @@ import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 
 object PassKeys {
-    const val ALIAS="movi-nfc-v1"
+    /**
+     * Llave del celular para firmar los pagos. Vive en el hardware (no se puede copiar) y no pide
+     * huella en cada pago: la huella o el PIN se piden al abrir la app (bloqueo de la billetera).
+     */
+    const val ALIAS="movi-pay-v2"
     fun store()=KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    fun exists()=store().containsAlias(ALIAS)
     fun publicKey():String {
-        val ks=store()
-        if(!ks.containsAlias(ALIAS)) {
-            val spec=KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_SIGN).setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1")).setDigests(KeyProperties.DIGEST_SHA256).setUserAuthenticationRequired(true)
-            if(Build.VERSION.SDK_INT>=30)spec.setUserAuthenticationParameters(30,KeyProperties.AUTH_BIOMETRIC_STRONG)
-            else { @Suppress("DEPRECATION") spec.setUserAuthenticationValidityDurationSeconds(30) }
+        if(!exists()) {
+            val spec=KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_SIGN).setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1")).setDigests(KeyProperties.DIGEST_SHA256)
             KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC,"AndroidKeyStore").apply { initialize(spec.build()) }.generateKeyPair()
         }
         return Base64.encodeToString(store().getCertificate(ALIAS).publicKey.encoded,Base64.NO_WRAP)

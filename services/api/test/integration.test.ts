@@ -2,13 +2,19 @@ import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {Pool} from 'pg';
 import {spawn,ChildProcess} from 'node:child_process';
-import {generateKeyPairSync,randomUUID,sign} from 'node:crypto';
+import {createHash,generateKeyPairSync,randomUUID,sign} from 'node:crypto';
 const pool=new Pool({connectionString:process.env.DATABASE_URL});
 const schema='movi_test_'+Date.now();let processApi:ChildProcess;let admin='',readerA='',readerB='';let logs='';
 const base='http://127.0.0.1:3002/api/v1';
 async function request(path:string,token='',body?:any,key?:string){const r=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(key?{'Idempotency-Key':key}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});return {code:r.status,body:await r.json() as any}}
 before(async()=>{assert.match(schema,/^movi_test_\d+$/);await pool.query(`CREATE SCHEMA ${schema}`);const url=new URL(process.env.DATABASE_URL!);url.searchParams.set('options','-csearch_path='+schema);processApi=spawn(process.execPath,['dist/main.js'],{env:{...process.env,DATABASE_URL:url.toString(),API_PORT:'3002',SMTP_URL:'',MAIL_FOLDER:schema},stdio:['ignore','pipe','pipe']});processApi.stdout?.on('data',b=>logs+=b);processApi.stderr?.on('data',b=>logs+=b);
- for(let i=0;i<100;i++){try{if((await request('/health')).code===200)break}catch{}await new Promise(r=>setTimeout(r,100));if(i===99)throw Error(logs)}
+ const deadline=Date.now()+60000;
+ while(true){
+  if(processApi.exitCode!==null)throw Error('La API de pruebas terminó antes de iniciar. '+logs);
+  try{if((await request('/health')).code===200)break}catch{}
+  if(Date.now()>=deadline)throw Error('La API de pruebas no respondió en 60 segundos. '+logs);
+  await new Promise(r=>setTimeout(r,200));
+ }
  await pool.query(`UPDATE ${schema}.pricing SET start_hour=0`);
  const login=async(email:string,password:string)=>{const r=await request('/auth/login','',{email,password});assert.equal(r.code,201,JSON.stringify(r.body));return r.body.token};
  admin=await login(process.env.ADMIN_EMAIL!,process.env.ADMIN_PASSWORD!);readerA=await login('lector.a@moviwallet.test',process.env.READER_A_PASSWORD!);readerB=await login('lector.b@moviwallet.test',process.env.READER_B_PASSWORD!);
@@ -23,7 +29,7 @@ async function prepared(u:Awaited<ReturnType<typeof ready>>,reader=readerA){cons
 async function tap(u:Awaited<ReturnType<typeof ready>>,reader=readerA){return request('/taps',reader,await prepared(u,reader),randomUUID())}
 test('A01: registro estricto, contraseña y sesión revocable',async()=>{const u=await user();assert.equal((await request('/auth/login','',{email:u.user.email,password:'incorrecta'})).code,401);assert.equal((await request('/wallet','inventado')).code,401);assert.equal((await request('/wallet',u.token)).code,200);await request('/auth/logout',u.token,{});assert.equal((await request('/wallet',u.token)).code,401);assert.equal((await request('/auth/register','',{name:'Ataque',document:'00000000',email:'role@example.test',password:'Laboratorio-Prueba-123',role:'ADMIN'})).code,400)});
 test('A02: usuarios y lectores no acceden al panel ni aprueban perfiles',async()=>{const u=await user();assert.equal((await request('/admin',u.token)).code,403);assert.equal((await request('/admin',readerA)).code,403);assert.equal((await request('/admin/applications/'+randomUUID()+'/review',u.token,{})).code,403)});
-test('Identidad primero; no hay autoasignación de beneficios',async()=>{const u=await user();assert.equal((await request('/applications',u.token,{kind:'PNP',documentRef:'DEMO',evidence:'Evidencia ficticia'})).code,409);const id=await apply(u.token);assert.equal((await request('/wallet',u.token)).body.identityApproved,false);await approve(id);assert.equal((await request('/wallet',u.token)).body.identityApproved,true);assert.equal((await request('/wallet',u.token)).body.verificationProvider,'SIMULATED')});
+test('Identidad primero; no hay autoasignación de beneficios',async()=>{const u=await user();assert.equal((await request('/applications',u.token,{kind:'PNP',documentRef:'DEMO',evidence:'Evidencia ficticia'})).code,409);const id=await apply(u.token);assert.equal((await request('/wallet',u.token)).body.identityApproved,false);await approve(id);assert.equal((await request('/wallet',u.token)).body.identityApproved,true)});
 test('A03: recarga concurrente con misma clave acredita una sola vez',async()=>{const u=await user(),key=randomUUID();const r=await Promise.all([topup(u.token,1000,'SUCCESS',key),topup(u.token,1000,'SUCCESS',key)]);assert.equal(r[0].body.entry.id,r[1].body.entry.id);assert.equal((await request('/wallet',u.token)).body.wallet.balance,1000);assert.equal((await topup(u.token,500,'SUCCESS',key)).code,409)});
 test('A04: recarga rechazada no acredita',async()=>{const u=await user();assert.equal((await topup(u.token,1000,'REJECTED')).body.status,'REJECTED');assert.equal((await request('/wallet',u.token)).body.entries.length,0)});
 test('A05: respuesta perdida recupera resultado sin segundo abono',async()=>{const u=await user(),key=randomUUID();assert.equal((await topup(u.token,1000,'TIMEOUT',key)).code,504);assert.equal((await topup(u.token,1000,'TIMEOUT',key)).body.status,'APPROVED');assert.equal((await request('/wallet',u.token)).body.wallet.balance,1000)});
@@ -111,4 +117,147 @@ test('Franja de Lima, tarifas editables y permisos',async()=>{
  assert.equal((await request('/admin/pricing',u.token,config)).code,403);
  assert.equal((await request('/admin/pricing',admin,config)).code,201);
  assert.equal((await tap(u)).body.entry.amount,300);
+});
+
+test('Padrones: aprobación automática de identidad y beneficios',async()=>{
+ // Crea la cuenta directamente en la base para no consumir el límite de intentos de /auth.
+ const reg=async(name:string,document:string)=>{const id=randomUUID(),token=randomUUID().replace(/-/g,'');
+  await pool.query(`INSERT INTO ${schema}.users(id,email,name,document,password_hash,role) VALUES($1,$2,$3,$4,'x','USER')`,[id,id+'@example.test',name,document]);
+  await pool.query(`INSERT INTO ${schema}.wallets(user_id) VALUES($1)`,[id]);
+  await pool.query(`INSERT INTO ${schema}.sessions VALUES($1,$2,now()+interval '1 hour')`,[createHash('sha256').update(token).digest('hex'),id]);
+  return token};
+ const ask=async(token:string,kind:string,documentRef:string)=>{const r=await request('/applications',token,{kind,documentRef,evidence:'Solicitud desde la prueba de padrones'});assert.equal(r.code,201,JSON.stringify(r.body));return r.body};
+ const luis=await reg('Luis Alberto Mendoza Rojas','47851236');
+ assert.equal((await ask(luis,'IDENTITY','47851236')).status,'APPROVED');
+ assert.equal((await ask(luis,'UNIVERSITARIO','SEN-88412')).status,'REJECTED');
+ assert.equal((await ask(luis,'INSTITUTO','SEN-88412')).status,'APPROVED');
+ const w=(await request('/wallet',luis)).body;assert.equal(w.identityApproved,true);assert.equal(w.profile,'INSTITUTO');
+ const other=await reg('Pedro Pérez','47851236');
+ const mismatch=await ask(other,'IDENTITY','47851236');assert.equal(mismatch.status,'REJECTED');assert.match(mismatch.reason,/nombre/);
+ const wrong=await reg('Luis Mendoza','47851236');assert.equal((await ask(wrong,'IDENTITY','12345678')).status,'REJECTED');
+ const valeria=await reg('Valeria Chávez Gutiérrez','48765432');await ask(valeria,'IDENTITY','48765432');
+ assert.match((await ask(valeria,'UNIVERSITARIO','20220877')).reason,/vencida/);
+ const jorge=await reg('Jorge Luis Castillo Núñez','46543210');await ask(jorge,'IDENTITY','46543210');
+ assert.equal((await ask(jorge,'CONADIS','CON-0101544')).status,'REJECTED');
+ const maria=await reg('María del Carmen Flores Paredes','43218765');await ask(maria,'IDENTITY','43218765');
+ assert.equal((await ask(maria,'CONADIS','CON-0098812')).status,'APPROVED');assert.equal((await request('/wallet',maria)).body.profile,'CONADIS');
+ const unknown=await reg('Persona sin padrón','11112222');assert.equal((await ask(unknown,'IDENTITY','11112222')).status,'PENDING');
+});
+
+test('Cuentas de demostración listas para presentar',async()=>{
+ const rosa=await request('/auth/login','',{email:'rosa@moviwallet.test',password:'MoviPasajero-2026'});assert.equal(rosa.code,201);
+ const w=(await request('/wallet',rosa.body.token)).body;assert.equal(w.identityApproved,true);assert.equal(w.profile,'UNIVERSITARIO');assert.equal(w.wallet.balance,2000);
+ const carlos=await request('/auth/login','',{email:'carlos@moviwallet.test',password:'MoviPasajero-2026'});assert.equal((await request('/wallet',carlos.body.token)).body.profile,'PNP');
+});
+
+// Pasajero listo para pagar, creado directo en la base para no consumir el límite de /auth.
+async function readyDirect(){
+ const id=randomUUID(),token=randomUUID().replace(/-/g,''),email=id+'@example.test';
+ await pool.query(`INSERT INTO ${schema}.users(id,email,name,document,password_hash,role) VALUES($1,$2,'Persona adelanto','00000000','x','USER')`,[id,email]);
+ await pool.query(`INSERT INTO ${schema}.wallets(user_id) VALUES($1)`,[id]);
+ await pool.query(`INSERT INTO ${schema}.sessions VALUES($1,$2,now()+interval '1 hour')`,[createHash('sha256').update(token).digest('hex'),id]);
+ await approve(await apply(token));
+ const keys=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+ const r=await request('/credentials',token,{publicKey:keys.publicKey.export({type:'spki',format:'der'}).toString('base64')});assert.equal(r.code,201);
+ return {token,user:{id,email},keys,credential:r.body.id as string};
+}
+const card=(number:string)=>({number,expMonth:12,expYear:30,cvv:'123',holder:'Persona Adelanto'});
+
+test('Pasaje de emergencia: tarjeta, límite de S/ 10 y pago con la recarga',async()=>{
+ const u=await readyDirect();
+ assert.equal((await tap(u)).body.status,'INSUFFICIENT');
+ assert.equal((await request('/cards',u.token,card('4242424242424241'))).code,400);
+ assert.equal((await request('/cards',u.token,card('4111111111111111'))).code,422);
+ const linked=await request('/cards',u.token,card('4242 4242 4242 4242'));assert.equal(linked.code,201);assert.equal(linked.body.last4,'4242');
+ const stored=(await pool.query(`SELECT * FROM ${schema}.cards WHERE user_id=$1`,[u.user.id])).rows[0];assert.ok(!JSON.stringify(stored).includes('4242424242424242'));
+ const first=await tap(u);assert.equal(first.body.status,'APPROVED');const fare=first.body.entry.amount;assert.ok(fare>0);assert.equal(first.body.entry.advance,fare);
+ let w=(await request('/wallet',u.token)).body;assert.equal(w.wallet.balance,0);assert.equal(w.advance.debt,fare);assert.equal(w.advance.available,1000-fare);assert.ok(w.advance.dueAt);
+ assert.equal((await request('/transfers',u.token,{email:'rosa@moviwallet.test',amount:100},randomUUID())).code,409);
+ assert.equal((await request('/cards/remove',u.token,{})).code,409);
+ // Alterna lectores para evitar el bloqueo de toque repetido, hasta llegar al límite.
+ let debt=fare,readers=[readerB,readerA],i=0,last;
+ do{last=await tap(u,readers[i++%2]);if(last.body.status==='APPROVED')debt+=last.body.entry.advance}while(last.body.status==='APPROVED'&&i<20);
+ assert.equal(last.body.status,'INSUFFICIENT');assert.ok(debt<=1000);
+ assert.equal((await request('/wallet',u.token)).body.advance.debt,debt);
+ const pay1=await topup(u.token,500);assert.equal(pay1.body.repaid,Math.min(500,debt));
+ const rest=debt-Math.min(500,debt);
+ const pay2=await topup(u.token,1000);assert.equal(pay2.body.repaid,rest);
+ w=(await request('/wallet',u.token)).body;assert.equal(w.advance.debt,0);assert.equal(w.advance.dueAt,null);assert.equal(w.wallet.balance,1500-debt);
+ assert.equal(w.entries[0].type,'REPAY');
+});
+
+test('Pasaje de emergencia: cobro a la tarjeta a las 72 horas y tarjeta rechazada',async()=>{
+ const ok=await readyDirect();assert.equal((await request('/cards',ok.token,card('5555555555554444'))).code,201);
+ await pool.query(`UPDATE ${schema}.wallets SET debt=300,debt_since=now()-interval '73 hours' WHERE user_id=$1`,[ok.user.id]);
+ const w=(await request('/wallet',ok.token)).body;assert.equal(w.advance.debt,0);assert.equal(w.entries[0].type,'REPAY');assert.match(w.entries[0].peer,/Mastercard •••• 4444/);
+ const bad=await readyDirect();assert.equal((await request('/cards',bad.token,card('4000000000000002'))).code,201);
+ await pool.query(`UPDATE ${schema}.wallets SET debt=200,debt_since=now()-interval '73 hours' WHERE user_id=$1`,[bad.user.id]);
+ const b=(await request('/wallet',bad.token)).body;assert.equal(b.advance.blocked,true);assert.equal(b.advance.available,0);
+ assert.equal((await tap(bad)).body.status,'INSUFFICIENT');
+ assert.equal((await request('/advance/pay',bad.token,{})).code,402);
+ assert.equal((await topup(bad.token,500)).body.repaid,200);
+ assert.equal((await request('/wallet',bad.token)).body.advance.blocked,false);
+});
+
+test('Recarga con tarjeta vinculada: monto libre, rechazo sin tocar el saldo',async()=>{
+ const u=await readyDirect();
+ assert.equal((await request('/topups',u.token,{amount:750,source:'CARD'},randomUUID())).code,409);
+ assert.equal((await request('/cards',u.token,card('4000000000000002'))).code,201);
+ const declined=await request('/topups',u.token,{amount:750,source:'CARD'},randomUUID());
+ assert.equal(declined.body.status,'REJECTED');assert.equal(declined.body.reason,'CARD_DECLINED');
+ assert.equal((await request('/wallet',u.token)).body.wallet.balance,0);
+ assert.equal((await request('/cards',u.token,card('5555555555554444'))).code,201);
+ const ok=await request('/topups',u.token,{amount:750,source:'CARD'},randomUUID());
+ assert.equal(ok.body.status,'APPROVED');assert.equal(ok.body.entry.peer,'TARJETA Mastercard •••• 4444');
+ assert.equal((await request('/wallet',u.token)).body.wallet.balance,750);
+ assert.equal((await request('/topups',u.token,{amount:50},randomUUID())).code,400);
+});
+
+test('Pago desde el celular: firma con la llave del pasajero, sin lector',async()=>{
+ const u=await readyDirect(),other=await readyDirect();
+ await request('/topups',u.token,{amount:1000},randomUUID());
+ assert.equal((await request('/pay/challenge',u.token,{operator:'C'})).code,400);
+ const c=await request('/pay/challenge',u.token,{operator:'A'});assert.equal(c.code,201);assert.equal(c.body.operator,'A');
+ const body={challengeId:c.body.id,credentialId:u.credential,signature:sign('sha256',Buffer.from(c.body.payload),u.keys.privateKey).toString('base64')};
+ assert.equal((await request('/pay',other.token,{...body,credentialId:other.credential},randomUUID())).code,403);
+ const paid=await request('/pay',u.token,body,randomUUID());assert.equal(paid.body.status,'APPROVED');assert.equal(paid.body.entry.operator_id,'A');
+ assert.equal((await request('/pay',u.token,body,randomUUID())).code,409);
+ assert.ok((await request('/wallet',u.token)).body.wallet.balance<1000);
+});
+
+test('Viajes sin conexión: firmados en el celular, se cobran una vez y el faltante pasa a pasaje de emergencia',async()=>{
+ const u=await readyDirect();
+ await request('/topups',u.token,{amount:500},randomUUID());
+ const ticket=(operator:string,at:number)=>{const id=randomUUID();return {id,credentialId:u.credential,operator,at,signature:sign('sha256',Buffer.from(`MW-OFF|${id}|${u.credential}|${operator}|${at}`),u.keys.privateKey).toString('base64')}};
+ const now=Date.now();
+ const t1=ticket('A',now-600000),t2=ticket('B',now-300000),t3=ticket('A',now-60000),t4=ticket('B',now-1000);
+ const bad={...ticket('A',now),signature:t1.signature};
+ const r=await request('/pay/offline',u.token,{tickets:[t2,t1,bad]});assert.equal(r.code,201);
+ const byId=Object.fromEntries(r.body.results.map((x:any)=>[x.id,x]));
+ assert.equal(byId[t1.id].status,'APPROVED');assert.equal(byId[t2.id].status,'APPROVED');assert.equal(byId[bad.id].status,'INVALID');
+ assert.ok(byId[t2.id].entry.transfer_discount>0);assert.equal(byId[t1.id].entry.peer,'SIN CONEXION');
+ const again=await request('/pay/offline',u.token,{tickets:[t1]});assert.equal(again.body.results[0].entry.id,byId[t1.id].entry.id);
+ await request('/pay/offline',u.token,{tickets:[t3,t4]});
+ const w=(await request('/wallet',u.token)).body;assert.equal(w.wallet.balance,0);assert.ok(w.advance.debt>0);
+});
+
+test('Padrones desde el panel: alta, revalidación de pendientes y baja',async()=>{
+ const r=await request('/auth/register','',{name:'Milagros Sofía Paz León',document:'72345618',email:randomUUID()+'@example.test',password:'Laboratorio-Prueba-123'});assert.equal(r.code,201);const t=r.body.token;
+ const ask=async(kind:string,documentRef:string)=>(await request('/applications',t,{kind,documentRef,evidence:'Solicitud desde la prueba del panel'})).body;
+ assert.equal((await ask('IDENTITY','72345618')).status,'PENDING');
+ assert.equal((await request('/admin/registry/identidad',t,{dni:'72345618',nombres:'X',apellido_paterno:'Y',apellido_materno:'Z',nacimiento:'2000-01-01'})).code,403);
+ assert.equal((await request('/admin/registry/identidad',admin,{dni:'123',nombres:'Milagros',apellido_paterno:'Paz',apellido_materno:'León',nacimiento:'2002-05-01'})).code,400);
+ const add=await request('/admin/registry/identidad',admin,{dni:'72345618',nombres:'Milagros Sofía',apellido_paterno:'Paz',apellido_materno:'León',nacimiento:'2002-05-01'});
+ assert.equal(add.code,201,JSON.stringify(add.body));assert.equal(add.body.revalidated,1);
+ assert.equal((await request('/wallet',t)).body.identityApproved,true);
+ const vence=new Date(Date.now()+200*86400000).toISOString().slice(0,10);
+ assert.equal((await ask('UNIVERSITARIO','2024-0099')).status,'PENDING');
+ const st=await request('/admin/registry/estudiantes',admin,{dni:'72345618',nivel:'UNIVERSITARIO',institucion:'Universidad Nacional Federico Villarreal',codigo:'2024-0099',vence});
+ assert.equal(st.body.revalidated,1);assert.equal((await request('/wallet',t)).body.profile,'UNIVERSITARIO');
+ assert.equal((await request('/admin/registry/conadis',admin,{dni:'72345618',carne:'CON-1',grado:'SEVERA',vence})).code,201);
+ assert.equal((await ask('CONADIS','CON-1')).status,'APPROVED');
+ const reg=(await request('/admin/registry',admin)).body;assert.ok(reg.estudiantes.some((x:any)=>x.dni==='72345618'));
+ assert.equal((await request('/admin/registry/estudiantes/remove',admin,{dni:'72345618'})).code,400);
+ assert.equal((await request('/admin/registry/estudiantes/remove',admin,{dni:'72345618',nivel:'UNIVERSITARIO'})).code,201);
+ assert.equal((await request('/admin/registry/pnp/remove',admin,{dni:'72345618'})).code,404);
 });

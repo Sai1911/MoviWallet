@@ -24,6 +24,7 @@ La implementación utiliza Kotlin y Jetpack Compose para ambas apps Android, Nes
 
 ## Documentación
 
+- **[Guía rápida: cuentas y cómo abrir cada vista](docs/guia-rapida.md).**
 - [Informe y recorrido interactivo para los cinco expositores](docs/entrega-0.4.html).
 
 - [Material del Grupo 2 y diferencias con la versión conectada](docs/dam-g2/README.md).

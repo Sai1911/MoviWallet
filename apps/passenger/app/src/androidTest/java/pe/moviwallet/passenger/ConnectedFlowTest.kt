@@ -20,21 +20,35 @@ class ConnectedFlowTest {
         val base="http://10.0.2.2:3001"
         val auth=LocalApi.request(base,"/auth/register",body=JSONObject().put("email","android-${UUID.randomUUID()}@example.test").put("name","Prueba Android").put("document","00000000").put("password","Prueba-Android-2026"))
         val session=SecureSession(context)
+        LocalApi.request(base,"/cards",auth.getString("token"),JSONObject().put("number","4242424242424242").put("expMonth",12).put("expYear",30).put("cvv","123").put("holder","Prueba Android"))
         session.save(JSONObject().put("base",base).put("token",auth.getString("token")))
-        ActivityScenario.launch(ConnectedActivity::class.java).use { activity->
+        ActivityScenario.launch<ConnectedActivity>(android.content.Intent(InstrumentationRegistry.getInstrumentation().targetContext,ConnectedActivity::class.java).putExtra(ConnectedActivity.SKIP_LOCK,true)).use { activity->
             waitFor("Saldo y solicitudes actualizados")
             compose.onNodeWithText("S/ 0.00").assertExists()
-            compose.onNodeWithText("S/ 10.00").performScrollTo().performClick()
+            compose.onAllNodesWithText("Recargar")[0].performClick()
+            compose.onNodeWithText("Visa •••• 4242").assertExists()
+            compose.onNodeWithText("S/ 10").performClick()
+            compose.onNodeWithText("Recargar S/ 10.00").performScrollTo().performClick()
             waitFor("Recarga aprobada")
             activity.recreate()
             waitFor("Saldo y solicitudes actualizados")
-            compose.onAllNodesWithText("S/ 10.00").assertCountEquals(2)
-            compose.onNodeWithText("Identidad",substring=false).performScrollTo().performClick()
-            compose.onNodeWithText("Referencia del documento").performScrollTo().performTextInput("DOC-DEMO-ANDROID")
-            compose.onNodeWithText("Detalle de la solicitud, mínimo 10 caracteres").performScrollTo().performTextInput("Evidencia ficticia para prueba automatizada")
-            compose.onNodeWithText("Enviar solicitud").performScrollTo().performClick()
-            waitFor("Solicitud enviada para revisión")
-            compose.onNodeWithText("Documento de identidad · En revisión").performScrollTo().assertExists()
+            compose.onAllNodesWithText("S/ 10.00")[0].assertExists()
+            compose.onNodeWithText("Mi cuenta").performClick()
+            compose.onNodeWithText("Confirmar mi identidad").performScrollTo().performClick()
+            compose.onNodeWithText("Foto del frente de tu DNI").assertExists()
+            // La cámara no se puede abrir en la prueba: se cargan dos fotos JPEG generadas aquí.
+            val bytes=java.io.ByteArrayOutputStream()
+            android.graphics.Bitmap.createBitmap(64,40,android.graphics.Bitmap.Config.ARGB_8888).apply{eraseColor(android.graphics.Color.GRAY)}.compress(android.graphics.Bitmap.CompressFormat.JPEG,80,bytes)
+            val jpeg=android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP)
+            activity.onActivity { it.state.doc=jpeg }
+            compose.onNodeWithText("Sí, continuar").performScrollTo().performClick()
+            activity.onActivity { it.state.portrait=jpeg }
+            compose.onNodeWithText("Sí, continuar").performScrollTo().performClick()
+            compose.onNodeWithText("Verificar mi identidad").performScrollTo().performClick()
+            waitFor("Tu verificación está en revisión")
+            compose.onNodeWithText("Entendido").performScrollTo().performClick()
+            compose.onNodeWithText("Identidad en revisión").assertExists()
+            compose.onNode(hasText("Documento de identidad") and hasText("En revisión")).performScrollTo().assertExists()
         }
         val wallet=LocalApi.request(base,"/wallet",auth.getString("token"))
         assertEquals(1000,wallet.getJSONObject("wallet").getInt("balance"))
@@ -69,9 +83,9 @@ class ConnectedFlowTest {
         try {LocalApi.request(base,"/topups",auth.getString("token"),body,key);fail("Debe perderse la respuesta simulada")}catch(e:ApiError){assertEquals(504,e.status)}
         val session=SecureSession(context)
         session.save(JSONObject().put("base",base).put("email",email).put("token","expired-test-token").put("pending",body).put("pendingKey",key))
-        ActivityScenario.launch(ConnectedActivity::class.java).use {
+        ActivityScenario.launch<ConnectedActivity>(android.content.Intent(InstrumentationRegistry.getInstrumentation().targetContext,ConnectedActivity::class.java).putExtra(ConnectedActivity.SKIP_LOCK,true)).use {
             waitFor("Ingresar")
-            compose.onNodeWithText("Contraseña, mínimo 12 caracteres").performScrollTo().performTextInput(password)
+            compose.onNodeWithText("Contraseña").performScrollTo().performTextInput(password)
             compose.onNodeWithText("Ingresar").performScrollTo().performClick()
             waitFor("Consultar recarga pendiente")
             compose.onNodeWithText("Consultar recarga pendiente").performScrollTo().performClick()
@@ -93,7 +107,7 @@ class ConnectedFlowTest {
         val session=SecureSession(context)
         session.save(JSONObject().put("base",base).put("token",a.getString("token")).put("email",a.getJSONObject("user").getString("email")))
         try{
-            ActivityScenario.launch(ConnectedActivity::class.java).use {
+            ActivityScenario.launch<ConnectedActivity>(android.content.Intent(InstrumentationRegistry.getInstrumentation().targetContext,ConnectedActivity::class.java).putExtra(ConnectedActivity.SKIP_LOCK,true)).use {
                 waitFor("Saldo y solicitudes actualizados")
                 compose.onNodeWithText("Enviar saldo").performScrollTo().performClick()
                 compose.onNodeWithText("Correo de destino").performTextInput(email)

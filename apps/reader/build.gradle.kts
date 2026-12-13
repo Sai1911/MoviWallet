@@ -9,8 +9,8 @@ android {
         applicationId = "pe.moviwallet.reader"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.3.0-local"
+        versionCode = 2
+        versionName = "0.4.0-local"
         manifestPlaceholders["cleartext"] = "false"
     }
     buildTypes { getByName("debug") { manifestPlaceholders["cleartext"] = "true" } }
@@ -24,5 +24,6 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.08.01"))
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.2")
 }

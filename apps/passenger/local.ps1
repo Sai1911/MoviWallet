@@ -30,7 +30,7 @@ try {
         $moviSerial = ($moviDevices[0].Line -split '\s+')[0]
         & $moviAdb -s $moviSerial install -r 'app\build\outputs\apk\debug\app-debug.apk'
         if ($LASTEXITCODE -ne 0) { throw 'No se pudo instalar el APK.' }
-        & $moviAdb -s $moviSerial shell am start -n 'pe.moviwallet.passenger/.MainActivity'
+        & $moviAdb -s $moviSerial shell am start -W -n 'pe.moviwallet.passenger/.connected.ConnectedActivity'
         if ($LASTEXITCODE -ne 0) { throw 'No se pudo abrir la app.' }
     }
 } finally {

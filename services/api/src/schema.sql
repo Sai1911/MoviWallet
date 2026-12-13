@@ -64,3 +64,6 @@ DO $$ BEGIN
  ALTER TABLE entries ADD CONSTRAINT entry_types_v2 CHECK(type IN ('TOPUP','TRIP','SENT','RECEIVED'));
  END IF;
 END $$;
+
+ALTER TABLE applications ALTER COLUMN provider SET DEFAULT 'MANUAL';
+UPDATE applications SET provider='MANUAL' WHERE provider='SIMULATED';
