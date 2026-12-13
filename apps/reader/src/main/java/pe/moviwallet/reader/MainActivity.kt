@@ -51,7 +51,16 @@ class MainActivity:ComponentActivity(),NfcAdapter.ReaderCallback {
         super.onCreate(savedInstanceState)
         pending=prefs.getString("pending",null)?.let { runCatching {JSONObject(it)}.getOrNull() }
         pending?.let {base=it.getString("base");email=it.getString("email")}
+        savedInstanceState?.let {
+            // Conserva la sesión del lector si Android recrea la pantalla (pantalla dividida, rotación).
+            if(pending==null){base=it.getString("base",base);email=it.getString("email",email)}
+            token=it.getString("token","");operator=it.getString("operator","")
+        }
         setContent { MaterialTheme { Screen() } }
+    }
+    override fun onSaveInstanceState(outState:Bundle){
+        super.onSaveInstanceState(outState)
+        outState.putString("base",base);outState.putString("email",email);outState.putString("token",token);outState.putString("operator",operator)
     }
     override fun onResume(){super.onResume();NfcAdapter.getDefaultAdapter(this)?.enableReaderMode(this,this,NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,null)}
     override fun onPause(){NfcAdapter.getDefaultAdapter(this)?.disableReaderMode(this);challenge=null;super.onPause()}
