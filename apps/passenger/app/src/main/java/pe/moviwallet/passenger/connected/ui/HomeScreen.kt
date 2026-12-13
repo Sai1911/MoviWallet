@@ -40,6 +40,8 @@ fun HomeScreen(state: PassengerState, actions: PassengerActions) {
         BalanceCard(balance, state.accountEmail, Texts.benefitName(wallet.optString("profile")))
     }
 
+    EmergencyHomeCard(state, actions)
+
     // Accesos directos grandes.
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         QuickAction(Icons.Filled.Contactless, "Pagar pasaje", Movi.Blue, Modifier.weight(1f), enabled = wallet != null) { state.tab = PassengerTab.TRAVEL }

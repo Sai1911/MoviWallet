@@ -110,6 +110,7 @@ private fun PassCard(state: PassengerState, actions: PassengerActions) {
                     PassIcon(Icons.Filled.Contactless, pulse = false)
                     Headline("Listo para viajar")
                     Body("Toca el botón, confirma con tu huella o tu rostro y acerca el celular al lector.")
+                    emergencyHint(state)?.let { Body(it) }
                     BigButton("Pagar mi pasaje", onClick = actions::unlock, enabled = !state.busy, icon = Icons.Filled.Fingerprint, container = Color.White, content = Movi.BlueDark)
                 }
             }

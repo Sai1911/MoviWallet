@@ -24,6 +24,7 @@ object Dialogs {
     const val HELP = "help"
     const val REVOKE = "revoke"
     const val LOGOUT = "logout"
+    const val CARD = "card"
 }
 
 /** Estado observable de la billetera conectada; lo modifica [ConnectedActivity] y lo dibujan las pantallas. */
@@ -56,6 +57,10 @@ class PassengerState {
     val signedIn get() = token.isNotBlank()
     val identityApproved get() = wallet?.optBoolean("identityApproved") == true
     val balance get() = wallet?.optJSONObject("wallet")?.optInt("balance")
+    /** Pasaje de emergencia: límite, deuda, fecha de cobro y tarjeta vinculada. */
+    val advance get() = wallet?.optJSONObject("advance")
+    val card get() = advance?.optJSONObject("card")
+    val debt get() = advance?.optInt("debt") ?: 0
 
     fun say(text: String, tone: Tone = Tone.INFO, mood: MoviMood = this.mood) {
         message = text; this.tone = tone; this.mood = mood
@@ -80,5 +85,8 @@ interface PassengerActions {
     fun requestCode(address: String, purpose: String)
     fun confirmCode(address: String, purpose: String, code: String, password: String)
     fun setLargeText(enabled: Boolean)
+    fun linkCard(number: String, month: Int, year: Int, cvv: String, holder: String)
+    fun removeCard()
+    fun payAdvance()
     fun dismissMessage()
 }

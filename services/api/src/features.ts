@@ -61,6 +61,7 @@ export async function transfer(s:WalletService,a:Actor,key:string,raw:unknown){
  const wallets=(await c.query('SELECT * FROM wallets WHERE user_id IN ($1,$2) ORDER BY user_id FOR UPDATE',[a.id,receiver.id])).rows;
  const previous=await s.previous(c,a.id,key,fp);if(previous)return previous;
  const from=wallets.find(w=>w.user_id===a.id),to=wallets.find(w=>w.user_id===receiver.id);
+ if(from.debt>0)throw new HttpException({message:'Primero paga tu pasaje de emergencia'},409);
  if(from.balance<b.amount||to.balance+b.amount>1000000)throw new HttpException({message:from.balance<b.amount?'Saldo insuficiente':'La cuenta de destino supera el límite de saldo'},409);
  const id=randomUUID();
  let entry;

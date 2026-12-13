@@ -149,3 +149,52 @@ test('Cuentas de demostración listas para presentar',async()=>{
  const w=(await request('/wallet',rosa.body.token)).body;assert.equal(w.identityApproved,true);assert.equal(w.profile,'UNIVERSITARIO');assert.equal(w.wallet.balance,2000);
  const carlos=await request('/auth/login','',{email:'carlos@moviwallet.test',password:'MoviPasajero-2026'});assert.equal((await request('/wallet',carlos.body.token)).body.profile,'PNP');
 });
+
+// Pasajero listo para pagar, creado directo en la base para no consumir el límite de /auth.
+async function readyDirect(){
+ const id=randomUUID(),token=randomUUID().replace(/-/g,''),email=id+'@example.test';
+ await pool.query(`INSERT INTO ${schema}.users(id,email,name,document,password_hash,role) VALUES($1,$2,'Persona adelanto','00000000','x','USER')`,[id,email]);
+ await pool.query(`INSERT INTO ${schema}.wallets(user_id) VALUES($1)`,[id]);
+ await pool.query(`INSERT INTO ${schema}.sessions VALUES($1,$2,now()+interval '1 hour')`,[createHash('sha256').update(token).digest('hex'),id]);
+ await approve(await apply(token));
+ const keys=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+ const r=await request('/credentials',token,{publicKey:keys.publicKey.export({type:'spki',format:'der'}).toString('base64')});assert.equal(r.code,201);
+ return {token,user:{id,email},keys,credential:r.body.id as string};
+}
+const card=(number:string)=>({number,expMonth:12,expYear:30,cvv:'123',holder:'Persona Adelanto'});
+
+test('Pasaje de emergencia: tarjeta, límite de S/ 10 y pago con la recarga',async()=>{
+ const u=await readyDirect();
+ assert.equal((await tap(u)).body.status,'INSUFFICIENT');
+ assert.equal((await request('/cards',u.token,card('4242424242424241'))).code,400);
+ assert.equal((await request('/cards',u.token,card('4111111111111111'))).code,422);
+ const linked=await request('/cards',u.token,card('4242 4242 4242 4242'));assert.equal(linked.code,201);assert.equal(linked.body.last4,'4242');
+ const stored=(await pool.query(`SELECT * FROM ${schema}.cards WHERE user_id=$1`,[u.user.id])).rows[0];assert.ok(!JSON.stringify(stored).includes('4242424242424242'));
+ const first=await tap(u);assert.equal(first.body.status,'APPROVED');const fare=first.body.entry.amount;assert.ok(fare>0);assert.equal(first.body.entry.advance,fare);
+ let w=(await request('/wallet',u.token)).body;assert.equal(w.wallet.balance,0);assert.equal(w.advance.debt,fare);assert.equal(w.advance.available,1000-fare);assert.ok(w.advance.dueAt);
+ assert.equal((await request('/transfers',u.token,{email:'rosa@moviwallet.test',amount:100},randomUUID())).code,409);
+ assert.equal((await request('/cards/remove',u.token,{})).code,409);
+ // Alterna lectores para evitar el bloqueo de toque repetido, hasta llegar al límite.
+ let debt=fare,readers=[readerB,readerA],i=0,last;
+ do{last=await tap(u,readers[i++%2]);if(last.body.status==='APPROVED')debt+=last.body.entry.advance}while(last.body.status==='APPROVED'&&i<20);
+ assert.equal(last.body.status,'INSUFFICIENT');assert.ok(debt<=1000);
+ assert.equal((await request('/wallet',u.token)).body.advance.debt,debt);
+ const pay1=await topup(u.token,500);assert.equal(pay1.body.repaid,Math.min(500,debt));
+ const rest=debt-Math.min(500,debt);
+ const pay2=await topup(u.token,1000);assert.equal(pay2.body.repaid,rest);
+ w=(await request('/wallet',u.token)).body;assert.equal(w.advance.debt,0);assert.equal(w.advance.dueAt,null);assert.equal(w.wallet.balance,1500-debt);
+ assert.equal(w.entries[0].type,'REPAY');
+});
+
+test('Pasaje de emergencia: cobro a la tarjeta a las 72 horas y tarjeta rechazada',async()=>{
+ const ok=await readyDirect();assert.equal((await request('/cards',ok.token,card('5555555555554444'))).code,201);
+ await pool.query(`UPDATE ${schema}.wallets SET debt=300,debt_since=now()-interval '73 hours' WHERE user_id=$1`,[ok.user.id]);
+ const w=(await request('/wallet',ok.token)).body;assert.equal(w.advance.debt,0);assert.equal(w.entries[0].type,'REPAY');assert.match(w.entries[0].peer,/Mastercard •••• 4444/);
+ const bad=await readyDirect();assert.equal((await request('/cards',bad.token,card('4000000000000002'))).code,201);
+ await pool.query(`UPDATE ${schema}.wallets SET debt=200,debt_since=now()-interval '73 hours' WHERE user_id=$1`,[bad.user.id]);
+ const b=(await request('/wallet',bad.token)).body;assert.equal(b.advance.blocked,true);assert.equal(b.advance.available,0);
+ assert.equal((await tap(bad)).body.status,'INSUFFICIENT');
+ assert.equal((await request('/advance/pay',bad.token,{})).code,402);
+ assert.equal((await topup(bad.token,500)).body.repaid,200);
+ assert.equal((await request('/wallet',bad.token)).body.advance.blocked,false);
+});

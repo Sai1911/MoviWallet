@@ -87,6 +87,25 @@ El emulador no tiene NFC, así que el cobro real necesita dos celulares Android 
 6. El lector muestra **Viaje aprobado** en verde, con el cobro y el saldo. En el pasajero el saldo se actualiza solo.
 7. Para probar el transbordo, cobra después con `lector.b@moviwallet.test` / `MoviLectorB-2026` antes de que pasen 2 horas: se descuentan S/ 0.50.
 
+## Pasaje de emergencia
+
+Si al pasajero no le alcanza el saldo, la API le adelanta el pasaje hasta **S/ 10**, sin intereses. Requisitos: identidad aprobada y una tarjeta vinculada en **Mi cuenta → Pasaje de emergencia**.
+
+- La siguiente recarga paga primero lo adelantado.
+- Si no recarga en **72 horas**, se cobra a la tarjeta. Si la tarjeta rechaza el cobro, el adelanto se pausa hasta que pague.
+- Mientras deba, no puede enviar saldo ni quitar la tarjeta.
+- La API nunca guarda el número completo ni el CVV: solo la marca, los últimos 4 dígitos y un token.
+
+Tarjetas que acepta la pasarela local (cualquier nombre, fecha futura como `12/30` y CVV `123`):
+
+| Número | Resultado |
+|---|---|
+| `4242 4242 4242 4242` | Visa, cobro aprobado |
+| `5555 5555 5555 4444` | Mastercard, cobro aprobado |
+| `4000 0000 0000 0002` | Visa, cobro rechazado |
+
+Para mostrarlo: entra como `rosa@moviwallet.test`, vincula la Visa y cobra pasajes con el lector hasta que el saldo llegue a S/ 0. El siguiente viaje sale como **pasaje de emergencia** en el lector, y en la app aparece la deuda con su fecha de cobro. El panel la muestra en **Resumen y reportes**.
+
 ## Códigos por correo
 
 "Verificar correo" y "Olvidé mi contraseña" envían un código de 8 dígitos. Si no configuraste SMTP en `.env`, el código queda en un archivo de texto dentro de `MoviWallet/.local/mail/local/`.

@@ -185,7 +185,10 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         }
         state.pending = null; pendingKey = ""; save()
         state.wallet = api("/wallet")
-        if (result.optString("status") == "APPROVED") state.say("Recarga aprobada", Tone.SUCCESS, MoviMood.HAPPY)
+        val repaid = result.optInt("repaid")
+        if (result.optString("status") == "APPROVED" && repaid > 0)
+            state.say("Recarga aprobada. Usamos S/ %.2f para pagar tu pasaje de emergencia.".format(java.util.Locale.US, repaid / 100.0), Tone.SUCCESS, MoviMood.HAPPY)
+        else if (result.optString("status") == "APPROVED") state.say("Recarga aprobada", Tone.SUCCESS, MoviMood.HAPPY)
         else state.say("Recarga rechazada. No se cobró nada.", Tone.ERROR, MoviMood.WORRIED)
     }
 
@@ -282,6 +285,25 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
     }
 
     override fun dismissMessage() { state.message = "" }
+
+    override fun linkCard(number: String, month: Int, year: Int, cvv: String, holder: String) = task {
+        val r = api("/cards", JSONObject().put("number", number).put("expMonth", month).put("expYear", year).put("cvv", cvv).put("holder", holder))
+        state.dialog = Dialogs.NONE
+        state.wallet = api("/wallet")
+        state.say("Tarjeta ${r.optString("brand")} •••• ${r.optString("last4")} vinculada. Tu pasaje de emergencia está activo.", Tone.SUCCESS, MoviMood.HAPPY)
+    }
+
+    override fun removeCard() = task {
+        api("/cards/remove", JSONObject())
+        state.wallet = api("/wallet")
+        state.say("Tarjeta quitada. El pasaje de emergencia queda desactivado.", Tone.INFO)
+    }
+
+    override fun payAdvance() = task {
+        api("/advance/pay", JSONObject())
+        state.wallet = api("/wallet")
+        state.say("Listo, pagaste tu pasaje de emergencia con tu tarjeta.", Tone.SUCCESS, MoviMood.HAPPY)
+    }
 
     companion object {
         /** Convierte "3,25" o "3.25" en céntimos; 0 si no es un monto válido. */

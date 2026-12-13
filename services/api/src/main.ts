@@ -8,6 +8,7 @@ import {report} from './report';
 import {confirmCode,sendCode,transfer} from './features';
 import {NestExpressApplication} from '@nestjs/platform-express';
 import { WalletService,hashPassword } from './service';
+import {chargeCard,linkCard,unlinkCard} from './advance';
 @Controller('api/v1')
 class ApiController {
  constructor(private readonly s:WalletService){}
@@ -42,6 +43,9 @@ class ApiController {
  @Post('reader/challenges') async challenge(@Headers('authorization') h:string){return this.s.challenge(await this.s.actor(h,['READER']))}
  @Post('taps') async tap(@Headers('authorization') h:string,@Headers('idempotency-key') k:string,@Body() b:unknown){return this.s.tap(await this.s.actor(h,['READER']),k,b)}
  @Get('admin/registry') async registry(@Headers('authorization') h:string){await this.s.actor(h,['ADMIN']);const q=async(t:string)=>(await this.s.db.query('SELECT * FROM '+t+' ORDER BY dni')).rows;return {identidad:await q('padron_identidad'),estudiantes:await q('padron_estudiantes'),pnp:await q('padron_pnp'),conadis:await q('padron_conadis')}}
+ @Post('cards') async card(@Headers('authorization') h:string,@Body() b:unknown){const a=await this.s.actor(h,['USER']);return linkCard(this.s.db,a.id,b,(db,id)=>this.s.identity(db,id))}
+ @Post('cards/remove') async removeCard(@Headers('authorization') h:string){const a=await this.s.actor(h,['USER']);return unlinkCard(this.s.db,a.id)}
+ @Post('advance/pay') async payAdvance(@Headers('authorization') h:string){const a=await this.s.actor(h,['USER']);const r:any=await this.s.transaction(c=>chargeCard(c,a.id,(c,x,y,t,d)=>this.s.audit(c,x,y,t,d)));if(r.status==='DECLINED')throw new HttpException({message:'Tu tarjeta rechazó el cobro. Vincula otra tarjeta o recarga saldo.'},402);return r}
  @Get('admin') async admin(@Headers('authorization') h:string){await this.s.actor(h,['ADMIN']);return this.s.admin()}
  @Post('admin/applications/:id/review') async review(@Headers('authorization') h:string,@Param('id') id:string,@Body() b:unknown){return this.s.review(await this.s.actor(h,['ADMIN']),id,b)}
 }

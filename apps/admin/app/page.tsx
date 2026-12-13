@@ -16,8 +16,8 @@ const STATUS:Record<string,{label:string,tone:string,icon:string}>={
  REVOKED:{label:'Anulado',tone:'bad',icon:'⊘'},
 };
 const SOURCE:Record<string,string>={PADRON_IDENTIDAD:'Padrón de identidad',PADRON_MATRICULA:'Registro de matrícula',PADRON_ESCOLAR:'Registro escolar',PADRON_PNP:'Registro policial',PADRON_CONADIS:'Registro CONADIS',MANUAL:'Revisión del equipo'};
-const ENTRY:Record<string,string>={TOPUP:'Recarga',TRIP:'Viaje',SENT:'Envío',RECEIVED:'Recepción'};
-const AUDIT:Record<string,string>={AUTO_APPROVED:'Aprobación automática por padrón',AUTO_REJECTED:'Rechazo automático por padrón',REVIEW_APPROVED:'Aprobó una solicitud',REVIEW_REJECTED:'Rechazó una solicitud',REVIEW_REVOKED:'Anuló una aprobación',PRICING:'Cambió las tarifas',BIND_DEVICE:'Vinculó un celular',REVOKE_CREDENTIAL:'Desvinculó un celular',VIEW_EVIDENCE:'Vio fotos de una solicitud',EMAIL_VERIFY:'Verificó su correo',EMAIL_RESET:'Cambió su contraseña'};
+const ENTRY:Record<string,string>={TOPUP:'Recarga',TRIP:'Viaje',SENT:'Envío',RECEIVED:'Recepción',REPAY:'Pago de pasaje de emergencia'};
+const AUDIT:Record<string,string>={ADVANCE_CARD_CHARGED:'Cobró un pasaje de emergencia a la tarjeta',ADVANCE_CARD_DECLINED:'La tarjeta rechazó el cobro del pasaje de emergencia',AUTO_APPROVED:'Aprobación automática por padrón',AUTO_REJECTED:'Rechazo automático por padrón',REVIEW_APPROVED:'Aprobó una solicitud',REVIEW_REJECTED:'Rechazó una solicitud',REVIEW_REVOKED:'Anuló una aprobación',PRICING:'Cambió las tarifas',BIND_DEVICE:'Vinculó un celular',REVOKE_CREDENTIAL:'Desvinculó un celular',VIEW_EVIDENCE:'Vio fotos de una solicitud',EMAIL_VERIFY:'Verificó su correo',EMAIL_RESET:'Cambió su contraseña'};
 const TABS:[string,string,string][]=[
  ['applications','Solicitudes','🪪'],['dashboard','Resumen y reportes','📊'],['pricing','Tarifas','🚌'],
  ['entries','Movimientos','💳'],['credentials','Credenciales','📱'],['registry','Padrones','🗃'],['audit','Auditoría','🗂'],
@@ -133,6 +133,15 @@ export default function Page(){
      </div>
      {!data.totals.length&&<p className="empty">Aún no hay operaciones.</p>}
      <p className="muted">Un envío y su recepción son las dos caras de la misma transferencia.</p>
+     <h2 style={{marginTop:24}}>Pasajes de emergencia pendientes</h2>
+     {data.advances?.length?<div className="table"><table>
+      <thead><tr><th>Persona</th><th>Debe</th><th>Se cobra a la tarjeta</th><th>Tarjeta</th><th>Estado</th></tr></thead>
+      <tbody>{data.advances.map((r:Row)=><tr key={r.email}>
+       <td><strong>{r.name}</strong><small>{r.email}</small></td><td>{money(r.debt)}</td>
+       <td>{r.debt_since?date(new Date(new Date(r.debt_since).getTime()+72*3600000).toISOString()):'—'}</td>
+       <td>{r.brand?r.brand+' •••• '+r.last4:'—'}</td>
+       <td>{r.advance_blocked?<span className="badge bad">✖ Cobro rechazado</span>:<span className="badge warn">⏳ Por pagar</span>}</td>
+      </tr>)}</tbody></table></div>:<p className="empty">No hay pasajes de emergencia pendientes.</p>}
      <div className="actions">{['xlsx','pdf'].map(f=><button className="secondary" key={f} onClick={()=>run(async()=>{await download(f);ok('Reporte descargado')})}><span aria-hidden="true">⬇ </span>Descargar {f==='xlsx'?'Excel':'PDF'}</button>)}</div>
     </>}
 
@@ -151,7 +160,7 @@ export default function Page(){
     {tab==='entries'&&<div className="table"><table>
      <thead><tr><th>Usuario</th><th>Operación</th><th>Importe</th><th>Saldo después</th><th>Descuento</th><th>Fecha</th></tr></thead>
      <tbody>{data.entries.map((r:Row)=><tr key={r.id}>
-      <td>{r.email}</td><td>{ENTRY[r.type]??r.type}{r.operator_id?' · Empresa '+r.operator_id:''}<small>{r.id}</small></td>
+      <td>{r.email}</td><td>{ENTRY[r.type]??r.type}{r.operator_id?' · Empresa '+r.operator_id:''}{r.advance>0&&<small>Adelantado {money(r.advance)}</small>}{r.type==='REPAY'&&<small>{r.peer==='RECARGA'?'Con su recarga':'Con '+String(r.peer).replace('TARJETA ','')}</small>}<small>{r.id}</small></td>
       <td className={['TOPUP','RECEIVED'].includes(r.type)?'in':''}>{['TOPUP','RECEIVED'].includes(r.type)?'+ ':'− '}{money(r.amount)}</td>
       <td>{money(r.balance_after)}</td><td>{money(r.profile_discount+r.transfer_discount)}</td><td>{date(r.created_at)}</td>
      </tr>)}</tbody>

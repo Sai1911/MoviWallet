@@ -6,7 +6,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material3.*
@@ -31,6 +33,7 @@ fun PassengerDialogs(state: PassengerState, actions: PassengerActions) {
         Dialogs.SEND -> SendDialog(state, actions)
         Dialogs.VERIFY, Dialogs.RESET -> CodeDialog(state, actions, state.dialog)
         Dialogs.HELP -> HelpDialog { state.dialog = Dialogs.NONE }
+        Dialogs.CARD -> CardDialog(state, actions)
         Dialogs.REVOKE -> ConfirmDialog(
             "¿Desvincular este celular?",
             "Ya no podrás pagar con este celular hasta vincularlo otra vez. Tu saldo no cambia.",
@@ -143,6 +146,7 @@ private fun HelpDialog(onClose: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 HelpItem("¿Cómo pago mi pasaje?", "Confirma tu identidad, vincula tu celular y, en Viajar, toca «Pagar mi pasaje». Confirma con tu huella o rostro y acerca el celular al lector.")
                 HelpItem("¿Qué significan los colores del saldo?", "Rojo con una barra: saldo bajo, menos de S/ 5. Ámbar con dos barras: saldo medio, de S/ 5 a S/ 9.99. Verde con tres barras: saldo óptimo, desde S/ 10. El color es una guía; no asegura un número de viajes.")
+                HelpItem("¿Qué es el pasaje de emergencia?", "Si te quedas sin saldo, te adelantamos tus pasajes hasta S/ 10, sin intereses. Se paga solo con tu próxima recarga; si no recargas en 3 días, se cobra a tu tarjeta vinculada. Mientras debas, no puedes enviar saldo.")
                 HelpItem("¿Qué es el transbordo?", "Si cambias de empresa antes de 2 horas, el segundo pasaje cuesta S/ 0.50 menos. Se aplica una vez.")
                 HelpItem("¿Cómo se revisan mis solicitudes?", "Al enviarla, confirmamos tus datos al instante con el padrón de identidad y los registros de matrícula, policía o discapacidad. Si no te encontramos, una persona del equipo la revisa. El resultado aparece en Mi cuenta.")
                 HelpItem("¿Mi huella sale del celular?", "No. Tu huella o tu rostro solo desbloquean el pago dentro de tu celular; MoviWallet nunca los recibe.")
@@ -174,6 +178,7 @@ private fun ReceiptDialog(e: JSONObject, onClose: () -> Unit) {
                 Line("Fecha", Texts.date(e.optString("created_at")))
                 if (e.optInt("profile_discount") > 0) Line("Descuento por beneficio", Texts.money(e.optInt("profile_discount")))
                 if (e.optInt("transfer_discount") > 0) Line("Descuento por transbordo", Texts.money(e.optInt("transfer_discount")))
+                if (e.optInt("advance") > 0) Line("Pasaje adelantado", Texts.money(e.optInt("advance")))
                 Line("Saldo después", Texts.money(e.optInt("balance_after")))
                 Line("Código de operación", e.optString("id"))
             }
@@ -189,4 +194,49 @@ private fun Line(label: String, value: String) {
         Spacer(Modifier.width(12.dp))
         Text(value, style = MaterialTheme.typography.titleSmall, color = Movi.Ink, modifier = Modifier.weight(1f))
     }
+}
+
+/** Vincular tarjeta para el pasaje de emergencia. Solo se guardan la marca y los últimos 4 dígitos. */
+@Composable
+private fun CardDialog(state: PassengerState, actions: PassengerActions) {
+    var holder by remember { mutableStateOf("") }
+    var number by remember { mutableStateOf("") }
+    var expiry by remember { mutableStateOf("") }
+    var cvv by remember { mutableStateOf("") }
+    val digits = number.filter(Char::isDigit)
+    val exp = expiry.filter(Char::isDigit)
+    val valid = holder.isNotBlank() && digits.length in 13..19 && exp.length == 4 && exp.take(2).toInt() in 1..12 && cvv.length in 3..4
+    val close = { if (!state.busy) state.dialog = Dialogs.NONE }
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Vincular tarjeta") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Débito o crédito. Solo la usamos si no pagas tu pasaje de emergencia en 3 días.", style = MaterialTheme.typography.bodyLarge)
+                OutlinedTextField(holder, { holder = it.take(60) }, label = { Text("Nombre en la tarjeta") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+                OutlinedTextField(digits.chunked(4).joinToString(" "), { number = it.filter(Char::isDigit).take(19) }, label = { Text("Número de tarjeta") },
+                    leadingIcon = { Icon(Icons.Filled.CreditCard, contentDescription = null) }, singleLine = true, shape = RoundedCornerShape(16.dp),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(if (exp.length > 2) exp.take(2) + "/" + exp.drop(2) else exp, { expiry = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Vence (MM/AA)") }, singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(cvv, { cvv = it.filter(Char::isDigit).take(4) }, label = { Text("CVV") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Lock, contentDescription = null, tint = Movi.SuccessInk, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("No guardamos el número completo ni el CVV.", style = MaterialTheme.typography.bodyMedium, color = Movi.SuccessInk)
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !state.busy && valid, onClick = {
+                actions.linkCard(digits, exp.take(2).toInt(), exp.drop(2).toInt(), cvv, holder.trim())
+            }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Vincular") }
+        },
+        dismissButton = { TextButton(enabled = !state.busy, onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancelar") } }
+    )
 }

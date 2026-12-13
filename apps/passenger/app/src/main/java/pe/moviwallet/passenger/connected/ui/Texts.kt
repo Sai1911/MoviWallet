@@ -18,18 +18,24 @@ object Texts {
     /** true si el movimiento suma saldo. */
     fun isIncome(e: JSONObject) = e.optString("type") in listOf("TOPUP", "RECEIVED")
 
-    fun signedMoney(e: JSONObject) = (if (isIncome(e)) "+ " else "− ") + money(e.optInt("amount"))
+    fun signedMoney(e: JSONObject) = when {
+        e.optString("type") == "REPAY" && e.optString("peer").startsWith("TARJETA") -> money(e.optInt("amount"))
+        isIncome(e) -> "+ " + money(e.optInt("amount"))
+        else -> "− " + money(e.optInt("amount"))
+    }
 
     fun movement(e: JSONObject) = when (e.optString("type")) {
         "TOPUP" -> "Recarga"
         "SENT" -> "Envío a " + e.optString("peer")
         "RECEIVED" -> "Recibido de " + e.optString("peer")
-        else -> "Viaje en Empresa " + e.optString("operator_id")
+        "REPAY" -> if (e.optString("peer").startsWith("TARJETA")) "Pasaje de emergencia pagado con " + e.optString("peer").removePrefix("TARJETA ")
+            else "Pasaje de emergencia pagado con tu recarga"
+        else -> "Viaje en Empresa " + e.optString("operator_id") + if (e.optInt("advance") > 0) " (adelantado)" else ""
     }
 
     fun filterOf(e: JSONObject) = when (e.optString("type")) {
         "TOPUP" -> "Recargas"
-        "TRIP" -> "Viajes"
+        "TRIP", "REPAY" -> "Viajes"
         else -> "Envíos y recibidos"
     }
 
@@ -63,6 +69,8 @@ object Texts {
         "REVOKED" -> "Anulado"
         else -> "En proceso"
     }
+
+    fun dueDate(iso: String): String = runCatching { Instant.parse(iso).atZone(lima).format(DateTimeFormatter.ofPattern("EEEE d 'de' MMMM, h:mm a", spanish)) }.getOrDefault(iso)
 
     fun firstName(name: String) = name.trim().split(" ").firstOrNull().orEmpty()
 }

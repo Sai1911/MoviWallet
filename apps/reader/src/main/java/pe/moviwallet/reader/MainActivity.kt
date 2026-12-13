@@ -84,7 +84,7 @@ class MainActivity:ComponentActivity(),NfcAdapter.ReaderCallback {
             val entry=result.optJSONObject("entry")
             fun money(cents:Int)="S/ %.2f".format(java.util.Locale.US,cents/100.0)
             outcome=when(result.optString("status")) {
-                "APPROVED"->Outcome(Kind.OK,"Viaje aprobado","Cobro ${money(entry!!.getInt("amount"))} · Saldo ${money(entry.getInt("balance_after"))}","Comprobante ${entry.getString("id")}")
+                "APPROVED"->Outcome(Kind.OK,if(entry!!.optInt("advance")>0)"Viaje aprobado · pasaje de emergencia" else "Viaje aprobado","Cobro ${money(entry.getInt("amount"))} · Saldo ${money(entry.getInt("balance_after"))}",if(entry.optInt("advance")>0)"Adelantado ${money(entry.optInt("advance"))} · Comprobante ${entry.getString("id")}" else "Comprobante ${entry.getString("id")}")
                 "REPEATED"->Outcome(Kind.WARN,"Ya se cobró este viaje","No se cobró otra vez.")
                 "INSUFFICIENT"->Outcome(Kind.ERROR,"Saldo insuficiente","Necesita ${money(result.getInt("required"))}. No se cobró nada.")
                 else->Outcome(Kind.WARN,"Resultado recibido","Revisa el historial del pasajero.")

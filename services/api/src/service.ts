@@ -1,4 +1,5 @@
 import {fareAt,jpeg} from './features';
+import {ADVANCE_SCHEMA,advanceFor,advanceInfo,repayFromTopup,settleOverdue} from './advance';
 import {DEMO,seedPassengers,seedRegistry,verify as checkRegistry} from './registry';
 import { Injectable, HttpException, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
@@ -23,6 +24,7 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
  async onModuleInit(){
   if(!process.env.DATABASE_URL)throw Error('DATABASE_URL requerido');
   await this.db.query(await readFile(resolve(__dirname,'../src/schema.sql'),'utf8'));
+  await this.db.query(ADVANCE_SCHEMA);
   await seedRegistry(this.db);
   for(const [email,name,role,op,pass] of [
    [process.env.ADMIN_EMAIL||DEMO.admin.email,'Administración MoviWallet','ADMIN',null,process.env.ADMIN_PASSWORD||DEMO.admin.password],
@@ -32,8 +34,12 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
    await this.db.query('INSERT INTO users(id,email,name,document,password_hash,role,operator_id) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(email) DO UPDATE SET password_hash=excluded.password_hash,name=excluded.name',[randomUUID(),email,name,'DEMO',await hashPassword(pass!),role,op]);
   }
   if(process.env.DEMO_ACCOUNTS!=='false')await seedPassengers(this.db,hashPassword);
+  // Cada minuto cobra a la tarjeta los pasajes de emergencia con más de 72 horas.
+  this.timer=setInterval(()=>this.settle().catch(e=>console.error('Cobro de adelantos',e instanceof Error?e.message:e)),60000);this.timer.unref();
  }
- async onModuleDestroy(){await this.db.end()}
+ private timer?:NodeJS.Timeout;
+ settle(userId?:string){return settleOverdue(this.db,fn=>this.transaction(fn),(c,a,b,t,d)=>this.audit(c,a,b,t,d),userId)}
+ async onModuleDestroy(){if(this.timer)clearInterval(this.timer);await this.db.end()}
  async actor(header:string|undefined,roles?:string[]):Promise<Actor>{
   const token=header?.startsWith('Bearer ')?header.slice(7):'';
   const {rows}=await this.db.query('SELECT u.id,u.email,u.name,u.role,u.operator_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()',[digest(token)]);
@@ -53,7 +59,7 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
  async transaction<T>(fn:(c:PoolClient)=>Promise<T>):Promise<T>{const c=await this.db.connect();try{await c.query('BEGIN');const result=await fn(c);await c.query('COMMIT');return result}catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}}
  async identity(c:PoolClient|Pool,id:string){return (await c.query("SELECT id FROM applications WHERE user_id=$1 AND kind='IDENTITY' AND status='APPROVED' AND expires_at>now()",[id])).rowCount!>0}
  async profile(c:PoolClient|Pool,id:string){if(!await this.identity(c,id))return 'NORMAL';return (await c.query("SELECT kind FROM applications WHERE user_id=$1 AND kind<>'IDENTITY' AND status='APPROVED' AND expires_at>now() ORDER BY CASE WHEN kind IN ('PNP','CONADIS') THEN 0 ELSE 1 END,created_at DESC LIMIT 1",[id])).rows[0]?.kind??'NORMAL'}
- async wallet(a:Actor){const w=(await this.db.query('SELECT * FROM wallets WHERE user_id=$1',[a.id])).rows[0];if(!w)fail(404,'Billetera no encontrada');return {name:a.name,verified:(await this.db.query("SELECT verified FROM users WHERE id=$1",[a.id])).rows[0].verified,pricing:(await this.db.query("SELECT * FROM pricing")).rows[0],wallet:w,profile:await this.profile(this.db,a.id),identityApproved:await this.identity(this.db,a.id),verificationProvider:'SIMULATED',entries:(await this.db.query('SELECT * FROM entries WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 200',[a.id])).rows,applications:(await this.db.query("SELECT *,CASE WHEN status='APPROVED' AND expires_at<=now() THEN 'EXPIRED' ELSE status END AS effective_status FROM applications WHERE user_id=$1 ORDER BY created_at DESC",[a.id])).rows,credentials:(await this.db.query('SELECT id,revoked,created_at FROM credentials WHERE user_id=$1',[a.id])).rows}}
+ async wallet(a:Actor){await this.settle(a.id);const w=(await this.db.query('SELECT * FROM wallets WHERE user_id=$1',[a.id])).rows[0];if(!w)fail(404,'Billetera no encontrada');return {advance:await advanceInfo(this.db,w),name:a.name,verified:(await this.db.query("SELECT verified FROM users WHERE id=$1",[a.id])).rows[0].verified,pricing:(await this.db.query("SELECT * FROM pricing")).rows[0],wallet:w,profile:await this.profile(this.db,a.id),identityApproved:await this.identity(this.db,a.id),verificationProvider:'SIMULATED',entries:(await this.db.query('SELECT * FROM entries WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 200',[a.id])).rows,applications:(await this.db.query("SELECT *,CASE WHEN status='APPROVED' AND expires_at<=now() THEN 'EXPIRED' ELSE status END AS effective_status FROM applications WHERE user_id=$1 ORDER BY created_at DESC",[a.id])).rows,credentials:(await this.db.query('SELECT id,revoked,created_at FROM credentials WHERE user_id=$1',[a.id])).rows}}
  async apply(a:Actor,raw:unknown){const b=z.object({kind:z.enum(['IDENTITY','UNIVERSITARIO','INSTITUTO','ESCOLAR','PNP','CONADIS']),documentRef:z.string().trim().min(3).max(100),documentPhoto:z.string().max(1100000).optional(),portrait:z.string().max(1100000).optional(),evidence:z.string().trim().min(10).max(1000)}).strict().parse(raw);
   if(b.kind!=='IDENTITY'&&!await this.identity(this.db,a.id))fail(409,'Primero solicita y aprueba la identidad de laboratorio');
   const id=randomUUID();const photos=await Promise.all((['documentPhoto','portrait'] as const).filter(k=>b[k]).map(async k=>[k,await jpeg(b[k]!)]));
@@ -93,7 +99,8 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
   const result=await this.transaction(async c=>{const w=(await c.query('SELECT * FROM wallets WHERE user_id=$1 FOR UPDATE',[a.id])).rows[0];if(!w)fail(404,'Billetera no encontrada');const previous=await this.previous(c,a.id,key,fp);if(previous)return previous;fresh=true;
    if(b.scenario==='REJECTED')return this.saveOperation(c,a.id,key,fp,{status:'REJECTED'});
    const balance=w.balance+b.amount;if(balance>1000000)fail(409,'Límite de saldo de laboratorio');await c.query('UPDATE wallets SET balance=$2 WHERE user_id=$1',[a.id,balance]);
-   const entry=(await c.query("INSERT INTO entries(id,user_id,type,amount,balance_after,profile) VALUES($1,$2,'TOPUP',$3,$4,$5) RETURNING *",[randomUUID(),a.id,b.amount,balance,await this.profile(c,a.id)])).rows[0];return this.saveOperation(c,a.id,key,fp,{status:'APPROVED',entry});});
+   const profile=await this.profile(c,a.id);const entry=(await c.query("INSERT INTO entries(id,user_id,type,amount,balance_after,profile) VALUES($1,$2,'TOPUP',$3,$4,$5) RETURNING *",[randomUUID(),a.id,b.amount,balance,profile])).rows[0];
+   const repaid=await repayFromTopup(c,w,balance,profile);return this.saveOperation(c,a.id,key,fp,{status:'APPROVED',entry,repaid:repaid.paid,balance:repaid.balance});});
   if(b.scenario==='TIMEOUT'&&fresh)fail(504,'Respuesta simulada perdida. Reintenta con la misma clave para consultar el resultado.');return result;
  }
  async tap(reader:Actor,key:string,raw:unknown){requestKey.parse(key);const b=z.object({challengeId:uuid,credentialId:uuid,signature:z.string().min(40).max(300)}).strict().parse(raw);
@@ -108,10 +115,12 @@ export class WalletService implements OnModuleInit,OnModuleDestroy {
    if(w.last_operator===op&&w.last_tap&&now-w.last_tap.getTime()<30000)return this.saveOperation(c,cred.user_id,key,fp,{status:'REPEATED'});
    const profile=await this.profile(c,cred.user_id),pricing=(await c.query('SELECT * FROM pricing')).rows[0],base=op==='A'?pricing.a:pricing.b;const fare=fareAt(profile,base,pricing,now);
    const active=w.window_start&&now-w.window_start.getTime()<7200000;const discount=active&&!w.discount_used&&w.origin_operator!==op&&fare>0?Math.min(50,fare):0;const amount=fare-discount;
-   if(w.balance<amount)return this.saveOperation(c,cred.user_id,key,fp,{status:'INSUFFICIENT',required:amount,balance:w.balance});
-   const balance=w.balance-amount;await c.query('UPDATE wallets SET balance=$2,window_start=$3,origin_operator=$4,discount_used=$5,last_tap=$6,last_operator=$7 WHERE user_id=$1',[cred.user_id,balance,active||amount===0?w.window_start:new Date(now),active||amount===0?w.origin_operator:op,active?(w.discount_used||discount>0):false,new Date(now),op]);
-   const entry=(await c.query("INSERT INTO entries(id,user_id,type,amount,balance_after,operator_id,profile,base,profile_discount,transfer_discount) VALUES($1,$2,'TRIP',$3,$4,$5,$6,$7,$8,$9) RETURNING *",[randomUUID(),cred.user_id,amount,balance,op,profile,base,base-fare,discount])).rows[0];return this.saveOperation(c,cred.user_id,key,fp,{status:'APPROVED',entry});
+   // Si el saldo no alcanza, se intenta el pasaje de emergencia (tarjeta vinculada y límite disponible).
+   const advance=await advanceFor(c,w,amount);
+   if(advance===null)return this.saveOperation(c,cred.user_id,key,fp,{status:'INSUFFICIENT',required:amount,balance:w.balance});
+   const balance=w.balance-(amount-advance);await c.query('UPDATE wallets SET balance=$2,window_start=$3,origin_operator=$4,discount_used=$5,last_tap=$6,last_operator=$7,debt=debt+$8,debt_since=CASE WHEN $8>0 THEN COALESCE(debt_since,now()) ELSE debt_since END WHERE user_id=$1',[cred.user_id,balance,active||amount===0?w.window_start:new Date(now),active||amount===0?w.origin_operator:op,active?(w.discount_used||discount>0):false,new Date(now),op,advance]);
+   const entry=(await c.query("INSERT INTO entries(id,user_id,type,amount,balance_after,operator_id,profile,base,profile_discount,transfer_discount,advance) VALUES($1,$2,'TRIP',$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *",[randomUUID(),cred.user_id,amount,balance,op,profile,base,base-fare,discount,advance])).rows[0];return this.saveOperation(c,cred.user_id,key,fp,{status:'APPROVED',entry});
   });
  }
- async admin(){return {pricing:(await this.db.query('SELECT * FROM pricing')).rows[0],totals:(await this.db.query("SELECT type,operator_id,count(*)::int AS count,sum(amount)::bigint AS total FROM entries GROUP BY type,operator_id ORDER BY type,operator_id")).rows,users:(await this.db.query("SELECT id,name,email,role,created_at FROM users WHERE role='USER' ORDER BY created_at DESC LIMIT 200")).rows,applications:(await this.db.query("SELECT a.*,EXISTS(SELECT FROM attachments f WHERE f.application_id=a.id) AS photos,u.name,u.email,CASE WHEN a.status='APPROVED' AND a.expires_at<=now() THEN 'EXPIRED' ELSE a.status END AS effective_status FROM applications a JOIN users u ON a.user_id=u.id ORDER BY a.created_at DESC LIMIT 200")).rows,entries:(await this.db.query('SELECT e.*,u.email FROM entries e JOIN users u ON u.id=e.user_id ORDER BY e.created_at DESC LIMIT 200')).rows,credentials:(await this.db.query('SELECT c.id,c.user_id,c.revoked,u.email FROM credentials c JOIN users u ON u.id=c.user_id ORDER BY c.created_at DESC LIMIT 200')).rows,audit:(await this.db.query('SELECT * FROM audit ORDER BY id DESC LIMIT 100')).rows}}
+ async admin(){return {pricing:(await this.db.query('SELECT * FROM pricing')).rows[0],totals:(await this.db.query("SELECT type,operator_id,count(*)::int AS count,sum(amount)::bigint AS total FROM entries GROUP BY type,operator_id ORDER BY type,operator_id")).rows,users:(await this.db.query("SELECT id,name,email,role,created_at FROM users WHERE role='USER' ORDER BY created_at DESC LIMIT 200")).rows,applications:(await this.db.query("SELECT a.*,EXISTS(SELECT FROM attachments f WHERE f.application_id=a.id) AS photos,u.name,u.email,CASE WHEN a.status='APPROVED' AND a.expires_at<=now() THEN 'EXPIRED' ELSE a.status END AS effective_status FROM applications a JOIN users u ON a.user_id=u.id ORDER BY a.created_at DESC LIMIT 200")).rows,entries:(await this.db.query('SELECT e.*,u.email FROM entries e JOIN users u ON u.id=e.user_id ORDER BY e.created_at DESC LIMIT 200')).rows,credentials:(await this.db.query('SELECT c.id,c.user_id,c.revoked,u.email FROM credentials c JOIN users u ON u.id=c.user_id ORDER BY c.created_at DESC LIMIT 200')).rows,advances:(await this.db.query('SELECT u.name,u.email,w.debt,w.debt_since,w.advance_blocked,c.brand,c.last4 FROM wallets w JOIN users u ON u.id=w.user_id LEFT JOIN cards c ON c.user_id=w.user_id WHERE w.debt>0 OR w.advance_blocked ORDER BY w.debt_since')).rows,audit:(await this.db.query('SELECT * FROM audit ORDER BY id DESC LIMIT 100')).rows}}
 }

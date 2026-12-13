@@ -67,6 +67,8 @@ fun AccountScreen(state: PassengerState, actions: PassengerActions) {
 
     BenefitsSection(state, actions)
 
+    EmergencySection(state, actions)
+
     // Accesibilidad y ayuda
     Panel {
         SectionTitle("Preferencias")
