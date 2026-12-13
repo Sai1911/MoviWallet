@@ -238,7 +238,7 @@ export default function Page(){
 
   {adding&&<div className="modal" role="dialog" aria-modal="true" aria-labelledby="add-title" onKeyDown={e=>{if(e.key==='Escape')setAdding(null)}}><form className="card" onSubmit={e=>{e.preventDefault();run(async()=>{
     const r=await api('/admin/registry/'+adding.kind,adding.form);setAdding(null);setRegistry(await api('/admin/registry'));await refresh();
-    ok(r.revalidated>0?'Persona guardada. Se aprobaron '+r.revalidated+' solicitud'+(r.revalidated>1?'es':'')+' pendiente'+(r.revalidated>1?'s':'')+'.':'Persona guardada. Cuando se registre y envíe su solicitud, se aprobará sola.');
+    ok(r.revalidated===1?'Persona guardada. Se aprobó 1 solicitud pendiente.':r.revalidated>1?'Persona guardada. Se aprobaron '+r.revalidated+' solicitudes pendientes.':'Persona guardada. Cuando se registre y envíe su solicitud, se aprobará sola.');
    })}}>
    <h2 id="add-title">Agregar a {REGISTRY[adding.kind].title}</h2>
    {message&&<p role="alert" className={'notice '+tone}>{message}</p>}
