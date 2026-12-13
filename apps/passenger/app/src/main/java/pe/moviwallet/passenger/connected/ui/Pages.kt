@@ -33,33 +33,6 @@ import pe.moviwallet.passenger.connected.Page
 import pe.moviwallet.passenger.connected.PassengerActions
 import pe.moviwallet.passenger.connected.PassengerState
 
-/** Confirmar identidad: un solo dato obligatorio (el DNI) y un botón. */
-@Composable
-fun IdentityPage(state: PassengerState, actions: PassengerActions) {
-    var dni by rememberSaveable { mutableStateOf("") }
-    var note by rememberSaveable { mutableStateOf("") }
-    Panel {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBubble(Icons.Filled.Bolt, Movi.Blue, 48.dp)
-            Spacer(Modifier.width(12.dp))
-            Text("Escribe tu DNI y lo comparamos al instante con el registro de identidad. Si no te encontramos, una persona del equipo lo revisa.",
-                style = MaterialTheme.typography.bodyLarge, color = Movi.InkMuted, modifier = Modifier.weight(1f))
-        }
-        OutlinedTextField(
-            dni, { dni = it.filter(Char::isDigit).take(8) },
-            label = { Text("Número de DNI") },
-            supportingText = { Text("8 números, el mismo con el que creaste tu cuenta") },
-            leadingIcon = { Icon(Icons.Filled.Badge, contentDescription = null) },
-            singleLine = true, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done)
-        )
-        OptionalExtras(state, actions, note) { note = it }
-        BigButton("Confirmar identidad", onClick = {
-            actions.submitApplication("IDENTITY", dni, note) { dni = ""; note = ""; state.page = Page.NONE }
-        }, enabled = !state.busy && dni.length == 8)
-    }
-}
-
 private data class Benefit(val kind: String, val icon: ImageVector, val tint: Color, val field: String)
 
 private val benefits = listOf(
@@ -156,8 +129,8 @@ private fun OptionalExtras(state: PassengerState, actions: PassengerActions, not
         label = { Text("Comentario para el equipo (opcional)") },
         minLines = 2, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()
     )
-    PhotoButton("Agregar foto del documento", "Foto del documento lista · Quitar", state.doc != null, Icons.Filled.CameraAlt, !state.busy, actions::pickDocument)
-    PhotoButton("Agregar foto de tu rostro", "Foto de tu rostro lista · Quitar", state.portrait != null, Icons.Filled.Face, !state.busy, actions::pickPortrait)
+    PhotoButton("Agregar foto del documento", "Foto del documento lista · Quitar", state.doc != null, Icons.Filled.CameraAlt, !state.busy) { if (state.doc == null) actions.capture(false, false) else actions.clearPhoto(false) }
+    PhotoButton("Agregar foto de tu rostro", "Foto de tu rostro lista · Quitar", state.portrait != null, Icons.Filled.Face, !state.busy) { if (state.portrait == null) actions.capture(true, false) else actions.clearPhoto(true) }
     Text("Las fotos solo las ve quien revisa tu solicitud.", style = MaterialTheme.typography.bodyMedium, color = Movi.InkMuted)
 }
 

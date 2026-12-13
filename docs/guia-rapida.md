@@ -74,7 +74,7 @@ La barra de abajo tiene **Inicio**, **Historial**, el botón grande **Pagar** al
 
 - **Inicio:** saldo con color, símbolo y barras; accesos a **Recargar** y **Enviar saldo** (por ejemplo, a `luis@moviwallet.test`); últimos movimientos.
 - **Recargar:** vincula una tarjeta de prueba (ver abajo), elige S/ 5, 10, 20, 50 u otro monto entre S/ 1 y S/ 500, revisa el resumen y toca **Recargar S/ …**. Con la tarjeta `4000 0000 0000 0002` el cobro se rechaza y el saldo no cambia.
-- **Mi cuenta** con Luis: toca **Confirmar mi identidad**, escribe `47851236` y toca **Confirmar identidad**. Se aprueba al instante. Luego entra a **Medio pasaje o pase libre**, elige **Estudiante de instituto**, escribe el código `SEN-88412` y envía: se aprueba también.
+- **Mi cuenta** con Luis: toca **Confirmar mi identidad** y sigue los 3 pasos: foto del frente del DNI, selfie (en el emulador la cámara muestra una escena virtual; también puedes elegir una imagen de la galería) y **Verificar mi identidad**. Verás el avance y luego «¡Identidad confirmada!». Luego entra a **Medio pasaje o pase libre**, elige **Estudiante de instituto**, escribe el código `SEN-88412` y envía: se aprueba también.
 - **Pagar:** guía de 3 pasos, tarifas y descuento por transbordo.
 - **Mi cuenta → Letra más grande:** agranda todos los textos.
 

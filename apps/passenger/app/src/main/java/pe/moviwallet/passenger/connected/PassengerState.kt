@@ -61,6 +61,9 @@ class PassengerState {
     /** true cuando el lector ya recibió la firma del pase. */
     var passSent by mutableStateOf(false)
     var largeText by mutableStateOf(false)
+    /** Verificación de identidad en curso y su resultado (respuesta de /applications). */
+    var verifying by mutableStateOf(false)
+    var verifyResult by mutableStateOf<JSONObject?>(null)
 
     val signedIn get() = token.isNotBlank()
     val identityApproved get() = wallet?.optBoolean("identityApproved") == true
@@ -94,8 +97,10 @@ interface PassengerActions {
     fun passFinished()
     fun revoke()
     fun submitApplication(kind: String, reference: String, evidence: String, onSent: () -> Unit)
-    fun pickDocument()
-    fun pickPortrait()
+    /** Foto del DNI (face=false) o selfie (face=true), con la cámara o desde la galería. */
+    fun capture(face: Boolean, camera: Boolean)
+    fun clearPhoto(face: Boolean)
+    fun verifyIdentity(dni: String)
     fun requestCode(address: String, purpose: String)
     fun confirmCode(address: String, purpose: String, code: String, password: String)
     fun setLargeText(enabled: Boolean)

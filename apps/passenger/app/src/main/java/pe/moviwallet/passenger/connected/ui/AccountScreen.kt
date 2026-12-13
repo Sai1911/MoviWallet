@@ -66,7 +66,7 @@ fun AccountScreen(state: PassengerState, actions: PassengerActions) {
             MenuRow(Icons.Filled.CreditCard, "Vincular tarjeta", "Débito o crédito, para recargar al instante", Movi.Blue,
                 onClick = { state.message = ""; state.dialog = Dialogs.CARD }) { Chevron() }
         } else {
-            MenuRow(Icons.Filled.CreditCard, card.optString("brand") + " •••• " + card.optString("last4"), "Vence " + card.optString("exp") + " · para recargar", Movi.SuccessInk) {
+            MenuRow(Icons.Filled.CreditCard, card.optString("brand") + " •••• " + card.optString("last4"), "Vence " + card.optString("exp") + " · recargas y pasaje de emergencia", Movi.SuccessInk) {
                 TextButton(onClick = actions::removeCard, enabled = !state.busy && state.debt == 0, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("Quitar", color = if (state.debt == 0) Movi.ErrorInk else Movi.InkMuted)
                 }

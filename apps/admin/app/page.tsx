@@ -130,7 +130,7 @@ export default function Page(){
       <thead><tr><th>Persona</th><th>Solicitud</th><th>Detalle</th><th>Estado</th><th>Vigencia</th><th><span className="sr">Acción</span></th></tr></thead>
       <tbody>{apps.map((r:Row)=><tr key={r.id}>
        <td><strong>{r.name}</strong><small className="email" title={r.email}>{r.email}</small></td>
-       <td>{KIND[r.kind]??r.kind}<small>N.º {r.document_ref}</small></td>
+       <td>{KIND[r.kind]??r.kind}<small className="ref">N.º {r.document_ref}</small></td>
        <td>{r.evidence}{r.photos&&<small>Incluye fotos</small>}</td>
        <td><Badge status={r.effective_status}/>{r.reason&&<small>{r.reason}</small>}<small>{SOURCE[r.provider]??''}</small></td>
        <td>{r.expires_at?new Date(r.expires_at).toLocaleDateString('es-PE'):'—'}</td>

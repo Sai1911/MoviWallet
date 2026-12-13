@@ -27,13 +27,15 @@ import java.util.UUID
  */
 class ConnectedActivity : FragmentActivity(), PassengerActions {
     private lateinit var session: SecureSession
-    private val state = PassengerState()
+    @androidx.annotation.VisibleForTesting internal val state = PassengerState()
     private var pendingKey = ""
     private val prefs by lazy { getSharedPreferences("passenger_preferences", MODE_PRIVATE) }
     private val scenario = "SUCCESS"
 
     private val documentPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { photo(it, false) } }
     private val portraitPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri -> uri?.let { photo(it, true) } }
+    private val documentCamera = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { b -> b?.let { cameraPhoto(it, false) } }
+    private val selfieCamera = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { b -> b?.let { cameraPhoto(it, true) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,7 +117,15 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
             android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
         }
         if (face) state.portrait = data else state.doc = data
-        state.say(if (face) "Foto de tu rostro lista" else "Foto del documento lista", Tone.SUCCESS)
+    }
+
+    private fun cameraPhoto(bitmap: android.graphics.Bitmap, face: Boolean) = task {
+        val data = withContext(Dispatchers.IO) {
+            val bytes = java.io.ByteArrayOutputStream()
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bytes)
+            android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
+        }
+        if (face) state.portrait = data else state.doc = data
     }
 
     private fun transfer(body: JSONObject) = task {
@@ -270,8 +280,33 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         }
     }
 
-    override fun pickDocument() { if (state.doc == null) documentPicker.launch("image/*") else state.doc = null }
-    override fun pickPortrait() { if (state.portrait == null) portraitPicker.launch("image/*") else state.portrait = null }
+    override fun capture(face: Boolean, camera: Boolean) {
+        runCatching {
+            when {
+                camera && face -> selfieCamera.launch(null)
+                camera -> documentCamera.launch(null)
+                face -> portraitPicker.launch("image/*")
+                else -> documentPicker.launch("image/*")
+            }
+        }.onFailure { state.say("No encontramos una cámara. Elige la foto desde tu galería.", Tone.ERROR, MoviMood.WORRIED) }
+    }
+
+    override fun clearPhoto(face: Boolean) { if (face) state.portrait = null else state.doc = null }
+
+    /** Envía DNI, foto y selfie; la pantalla muestra el avance al menos 3 s para que se pueda seguir. */
+    override fun verifyIdentity(dni: String) = task {
+        state.verifyResult = null; state.verifying = true
+        val started = elapsed()
+        try {
+            val r = api("/applications", JSONObject().put("kind", "IDENTITY").put("documentRef", dni)
+                .put("evidence", "Verificación desde la app con foto del DNI y selfie").put("documentPhoto", state.doc).put("portrait", state.portrait))
+            state.wallet = api("/wallet")
+            kotlinx.coroutines.delay((3000 - (elapsed() - started)).coerceAtLeast(0))
+            state.doc = null; state.portrait = null
+            state.verifyResult = r
+            state.mood = if (r.optString("status") == "REJECTED") MoviMood.WORRIED else MoviMood.HAPPY
+        } finally { state.verifying = false }
+    }
 
     override fun requestCode(address: String, purpose: String) = task {
         api("/auth/code", JSONObject().put("email", address).put("purpose", purpose))

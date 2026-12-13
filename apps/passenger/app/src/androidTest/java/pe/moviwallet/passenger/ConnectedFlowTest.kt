@@ -35,11 +35,18 @@ class ConnectedFlowTest {
             compose.onAllNodesWithText("S/ 10.00")[0].assertExists()
             compose.onNodeWithText("Mi cuenta").performClick()
             compose.onNodeWithText("Confirmar mi identidad").performScrollTo().performClick()
-            compose.onNodeWithText("Número de DNI").performTextInput("00000000")
-            compose.onNodeWithText("Agregar fotos o un comentario (opcional)").performClick()
-            compose.onNodeWithText("Comentario para el equipo (opcional)").performScrollTo().performTextInput("Comentario de prueba automatizada")
-            compose.onNodeWithText("Confirmar identidad").performScrollTo().performClick()
-            waitFor("Recibimos tu solicitud. Verás el resultado en Mi cuenta.")
+            compose.onNodeWithText("Foto del frente de tu DNI").assertExists()
+            // La cámara no se puede abrir en la prueba: se cargan dos fotos JPEG generadas aquí.
+            val bytes=java.io.ByteArrayOutputStream()
+            android.graphics.Bitmap.createBitmap(64,40,android.graphics.Bitmap.Config.ARGB_8888).apply{eraseColor(android.graphics.Color.GRAY)}.compress(android.graphics.Bitmap.CompressFormat.JPEG,80,bytes)
+            val jpeg=android.util.Base64.encodeToString(bytes.toByteArray(),android.util.Base64.NO_WRAP)
+            activity.onActivity { it.state.doc=jpeg }
+            compose.onNodeWithText("Sí, continuar").performScrollTo().performClick()
+            activity.onActivity { it.state.portrait=jpeg }
+            compose.onNodeWithText("Sí, continuar").performScrollTo().performClick()
+            compose.onNodeWithText("Verificar mi identidad").performScrollTo().performClick()
+            waitFor("Tu verificación está en revisión")
+            compose.onNodeWithText("Entendido").performScrollTo().performClick()
             compose.onNodeWithText("Identidad en revisión").assertExists()
             compose.onNode(hasText("Documento de identidad") and hasText("En revisión")).performScrollTo().assertExists()
         }

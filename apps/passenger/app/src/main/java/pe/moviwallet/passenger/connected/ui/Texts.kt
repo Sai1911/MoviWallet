@@ -28,7 +28,7 @@ object Texts {
     }
 
     fun movement(e: JSONObject) = when (e.optString("type")) {
-        "TOPUP" -> if (e.optString("peer").startsWith("TARJETA")) "Recarga con " + e.optString("peer").removePrefix("TARJETA ") else "Recarga"
+        "TOPUP" -> if (e.optString("peer").startsWith("TARJETA")) "Recarga con " + e.optString("peer").removePrefix("TARJETA ").replace(' ', '\u00A0') else "Recarga"
         "SENT" -> "Envío a " + e.optString("peer")
         "RECEIVED" -> "Recibido de " + e.optString("peer")
         "REPAY" -> if (e.optString("peer").startsWith("TARJETA")) "Pasaje de emergencia pagado con " + e.optString("peer").removePrefix("TARJETA ")

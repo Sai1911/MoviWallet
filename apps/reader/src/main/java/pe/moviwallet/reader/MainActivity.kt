@@ -64,11 +64,12 @@ class MainActivity:ComponentActivity(),NfcAdapter.ReaderCallback {
         }
         setContent { MaterialTheme { Screen() } }
     }
-    override fun onStop(){
-        super.onStop()
+    /** Guarda la sesión cifrada (o la borra si se cerró) para que sobreviva si Android cierra la app. */
+    private fun persist(){
         if(token.isBlank()) session.clear()
         else session.save(JSONObject().put("base",base).put("email",email).put("token",token).put("operator",operator))
     }
+    override fun onStop(){super.onStop();persist()}
     override fun onSaveInstanceState(outState:Bundle){
         super.onSaveInstanceState(outState)
         outState.putString("base",base);outState.putString("email",email);outState.putString("token",token);outState.putString("operator",operator)
@@ -175,6 +176,7 @@ class MainActivity:ComponentActivity(),NfcAdapter.ReaderCallback {
                         val result=api("/auth/login",JSONObject().put("email",email).put("password",pass));val user=result.getJSONObject("user")
                         token=result.getString("token")
                         if(user.getString("role")!="READER"){api("/auth/logout",JSONObject());token="";error("Esta cuenta no es de un lector")}
+                        persist()
                         operator=user.getString("operator");message="Lector listo para la Empresa $operator"
                     }}
                     TextButton(onClick={showServer=!showServer},modifier=Modifier.heightIn(min=48.dp)){Icon(Icons.Filled.Settings,null);Spacer(Modifier.width(6.dp));Text("Conexión")}

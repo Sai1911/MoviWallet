@@ -69,14 +69,15 @@ fun PassengerApp(state: PassengerState, actions: PassengerActions) {
 @Composable
 private fun SignedIn(state: PassengerState, actions: PassengerActions) {
     val onPage = state.page != Page.NONE
-    BackHandler(enabled = onPage) { state.page = Page.NONE }
+    val leave = { state.page = Page.NONE; state.verifyResult = null }
+    BackHandler(enabled = onPage && !state.verifying) { leave() }
     Scaffold(
         containerColor = Movi.Background,
         topBar = {
             if (onPage) TopAppBar(
                 title = { Text(state.page.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() }) },
                 navigationIcon = {
-                    IconButton(onClick = { state.page = Page.NONE }, modifier = Modifier.size(56.dp)) {
+                    if (!state.verifying) IconButton(onClick = leave, modifier = Modifier.size(56.dp)) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
                     }
                 },
@@ -86,8 +87,10 @@ private fun SignedIn(state: PassengerState, actions: PassengerActions) {
         bottomBar = { if (!onPage) BottomNav(state) },
         snackbarHost = { MessageHost(state, actions) }
     ) { padding ->
+        // Cada pestaña y pantalla abre desde arriba.
+        val scroll = key(state.tab, state.page) { rememberScrollState() }
         Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            Modifier.fillMaxSize().padding(padding).verticalScroll(scroll).padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (!onPage) TopBar(state, actions)
