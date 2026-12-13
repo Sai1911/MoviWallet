@@ -10,8 +10,8 @@ android {
         applicationId = "pe.moviwallet.passenger"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0-local"
+        versionCode = 4
+        versionName = "0.4.0-local"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "MoviWallet"
         manifestPlaceholders["cleartext"] = "false"

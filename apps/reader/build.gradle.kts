@@ -9,8 +9,8 @@ android {
         applicationId = "pe.moviwallet.reader"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.3.0-local"
+        versionCode = 2
+        versionName = "0.4.0-local"
         manifestPlaceholders["cleartext"] = "false"
     }
     buildTypes { getByName("debug") { manifestPlaceholders["cleartext"] = "true" } }

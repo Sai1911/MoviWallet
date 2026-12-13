@@ -8,7 +8,13 @@ const schema='movi_test_'+Date.now();let processApi:ChildProcess;let admin='',re
 const base='http://127.0.0.1:3002/api/v1';
 async function request(path:string,token='',body?:any,key?:string){const r=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(key?{'Idempotency-Key':key}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});return {code:r.status,body:await r.json() as any}}
 before(async()=>{assert.match(schema,/^movi_test_\d+$/);await pool.query(`CREATE SCHEMA ${schema}`);const url=new URL(process.env.DATABASE_URL!);url.searchParams.set('options','-csearch_path='+schema);processApi=spawn(process.execPath,['dist/main.js'],{env:{...process.env,DATABASE_URL:url.toString(),API_PORT:'3002',SMTP_URL:'',MAIL_FOLDER:schema},stdio:['ignore','pipe','pipe']});processApi.stdout?.on('data',b=>logs+=b);processApi.stderr?.on('data',b=>logs+=b);
- for(let i=0;i<100;i++){try{if((await request('/health')).code===200)break}catch{}await new Promise(r=>setTimeout(r,100));if(i===99)throw Error(logs)}
+ const deadline=Date.now()+60000;
+ while(true){
+  if(processApi.exitCode!==null)throw Error('La API de pruebas terminó antes de iniciar. '+logs);
+  try{if((await request('/health')).code===200)break}catch{}
+  if(Date.now()>=deadline)throw Error('La API de pruebas no respondió en 60 segundos. '+logs);
+  await new Promise(r=>setTimeout(r,200));
+ }
  await pool.query(`UPDATE ${schema}.pricing SET start_hour=0`);
  const login=async(email:string,password:string)=>{const r=await request('/auth/login','',{email,password});assert.equal(r.code,201,JSON.stringify(r.body));return r.body.token};
  admin=await login(process.env.ADMIN_EMAIL!,process.env.ADMIN_PASSWORD!);readerA=await login('lector.a@moviwallet.test',process.env.READER_A_PASSWORD!);readerB=await login('lector.b@moviwallet.test',process.env.READER_B_PASSWORD!);
