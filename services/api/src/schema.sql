@@ -59,7 +59,8 @@ INSERT INTO pricing VALUES(1,200,250,5,24) ON CONFLICT DO NOTHING;
 ALTER TABLE entries ADD COLUMN IF NOT EXISTS peer text;
 ALTER TABLE entries ADD COLUMN IF NOT EXISTS transfer_id uuid;
 DO $$ BEGIN
- IF NOT EXISTS(SELECT FROM pg_constraint WHERE conrelid='entries'::regclass AND conname='entry_types_v2') THEN
+ -- Si ya existe la versión 3 (pasaje de emergencia, en advance.ts), no se vuelve a poner la 2: bloquearía los movimientos REPAY.
+ IF NOT EXISTS(SELECT FROM pg_constraint WHERE conrelid='entries'::regclass AND conname IN ('entry_types_v2','entry_types_v3')) THEN
  ALTER TABLE entries DROP CONSTRAINT IF EXISTS entries_type_check;
  ALTER TABLE entries ADD CONSTRAINT entry_types_v2 CHECK(type IN ('TOPUP','TRIP','SENT','RECEIVED'));
  END IF;

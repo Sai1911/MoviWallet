@@ -301,7 +301,11 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
         check(state.pending == null || state.accountEmail == normalized) { "Ingresa con la misma cuenta para terminar tu operación anterior" }
         val b = JSONObject().put("email", email.trim()).put("password", password)
         if (register) b.put("name", name.trim()).put("document", document.trim())
-        val result = api(if (register) "/auth/register" else "/auth/login", b)
+        // Al entrar, un 401 significa correo o contraseña incorrectos (no una sesión vencida):
+        // se muestra el mensaje del servidor y no el de «Tu sesión terminó».
+        val result = try { api(if (register) "/auth/register" else "/auth/login", b) } catch (e: ApiError) {
+            if (e.status == 401) error(e.message ?: "Correo o contraseña incorrectos") else throw e
+        }
         if (result.getJSONObject("user").getString("role") != "USER") {
             withContext(Dispatchers.IO) { LocalApi.request(state.base, "/auth/logout", result.getString("token"), JSONObject()) }
             error("Esta cuenta no es de pasajero. Usa tu cuenta personal.")
@@ -317,9 +321,13 @@ class ConnectedActivity : FragmentActivity(), PassengerActions {
 
     override fun logout() = task {
         check(state.pending == null) { "Primero termina tu operación anterior" }
-        api("/auth/logout", JSONObject())
-        state.token = ""; state.wallet = null; state.credential = ""; state.dialog = Dialogs.NONE
+        // Se avisa al servidor si se puede, pero la salida en este celular no depende de eso:
+        // si la sesión ya había vencido (401) o no hay internet, igual se cierra aquí.
+        runCatching { api("/auth/logout", JSONObject()) }
+        state.token = ""; state.wallet = null; state.credential = ""; state.dialog = Dialogs.NONE; state.locked = false
         session.clear()
+        // Conserva la dirección del servidor para volver a entrar sin configurarla otra vez.
+        session.save(JSONObject().put("base", state.base).put("email", state.accountEmail))
     }
 
     override fun topup(amount: Int) = task {
