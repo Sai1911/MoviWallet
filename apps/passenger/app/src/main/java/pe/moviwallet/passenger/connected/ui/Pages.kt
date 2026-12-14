@@ -46,6 +46,18 @@ private val benefits = listOf(
 /** Beneficios: primero elige cuál, luego aparece solo el dato que corresponde. */
 @Composable
 fun BenefitsPage(state: PassengerState, actions: PassengerActions) {
+    if (state.identityPending) {
+        Panel(color = Movi.WarnBg) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconBubble(Icons.Filled.HourglassTop, Movi.WarnInk, 44.dp, Color.White)
+                Spacer(Modifier.width(12.dp))
+                Text("Tu identidad está en revisión. Ya recibimos tus fotos, no tienes que enviarlas otra vez. " +
+                    "Cuando la confirmemos podrás pedir medio pasaje o pase libre.", color = Movi.WarnInk,
+                    style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            }
+        }
+        return
+    }
     if (!state.identityApproved) {
         Panel(color = Movi.WarnBg) {
             Row(verticalAlignment = Alignment.CenterVertically) {

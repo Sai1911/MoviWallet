@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Contactless
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.HourglassTop
+import org.json.JSONObject
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.*
@@ -53,6 +54,8 @@ fun IdentityPage(state: PassengerState, actions: PassengerActions) {
     when {
         state.verifying -> VerifyingView()
         result != null -> ResultView(state, result) { step = it }
+        // Ya mandó sus fotos: muestra que está en revisión en vez de pedirlas de nuevo.
+        state.identityPending -> ResultView(state, JSONObject().put("status", "PENDING")) { step = it }
         else -> {
             StepHeader(step)
             when (step) {

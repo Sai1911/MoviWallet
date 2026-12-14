@@ -50,7 +50,7 @@ fun HomeScreen(state: PassengerState, actions: PassengerActions) {
             state.message = ""; state.dialog = Dialogs.SEND
         }
         QuickAction(Icons.Filled.School, "Beneficios", Color(0xFFB45309), Modifier.weight(1f), enabled = wallet != null) {
-            state.message = ""; state.page = if (state.identityApproved) Page.BENEFITS else Page.IDENTITY
+            state.message = ""; state.page = Page.BENEFITS
         }
     }
 
