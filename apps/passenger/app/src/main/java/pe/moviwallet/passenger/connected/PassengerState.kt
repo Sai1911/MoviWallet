@@ -90,6 +90,9 @@ class PassengerState {
         val list = wallet?.optJSONArray("applications") ?: return emptyList()
         return (0 until list.length()).map { list.getJSONObject(it) }
     }
+    /** Ya envió sus fotos y el equipo las está revisando: no se vuelven a pedir. */
+    val identityPending get() = !identityApproved &&
+        applications.any { it.optString("kind") == "IDENTITY" && it.optString("effective_status") == "PENDING" }
 
     fun say(text: String, tone: Tone = Tone.INFO, mood: MoviMood = this.mood) {
         message = text; this.tone = tone; this.mood = mood

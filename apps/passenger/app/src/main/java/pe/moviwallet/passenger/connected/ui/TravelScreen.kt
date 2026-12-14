@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Train
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -62,6 +63,13 @@ private fun PassCard(state: PassengerState, actions: PassengerActions) {
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             when {
+                state.identityPending -> {
+                    PassIcon(Icons.Filled.HourglassTop, pulse = false)
+                    Headline("Tu identidad está en revisión")
+                    Steps(listOf("Confirma tu identidad con tu DNI" to false, "Vincula este celular" to false))
+                    Text("Ya recibimos tus fotos. Te avisaremos cuando esté lista.", color = Color.White,
+                        style = MaterialTheme.typography.bodyLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
                 !state.identityApproved -> {
                     PassIcon(Icons.Filled.Lock, pulse = false)
                     Headline("Activa tu pase en 2 pasos")
