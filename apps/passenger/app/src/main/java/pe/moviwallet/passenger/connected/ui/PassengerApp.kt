@@ -97,6 +97,15 @@ private fun SignedIn(state: PassengerState, actions: PassengerActions) {
         bottomBar = { if (!onPage) BottomNav(state) },
         snackbarHost = { MessageHost(state, actions) }
     ) { padding ->
+        // Movimientos usa una lista perezosa propia (LazyColumn); no puede ir dentro de una columna con scroll.
+        if (!onPage && state.tab == PassengerTab.HISTORY) {
+            HistoryList(state, Modifier.fillMaxSize().padding(padding)) {
+                TopBar(state, actions)
+                OfflineBanner(state)
+                if (state.busy && !state.verifying && !state.paying) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Movi.Blue, trackColor = Movi.InfoBg)
+            }
+            return@Scaffold
+        }
         // Cada pestaña y pantalla abre desde arriba.
         val scroll = key(state.tab, state.page) { rememberScrollState() }
         Column(
@@ -115,7 +124,7 @@ private fun SignedIn(state: PassengerState, actions: PassengerActions) {
                         Page.NONE -> when (tab) {
                             PassengerTab.HOME -> HomeScreen(state, actions)
                             PassengerTab.TRAVEL -> TravelScreen(state, actions)
-                            PassengerTab.HISTORY -> HistoryScreen(state)
+                            PassengerTab.HISTORY -> Unit
                             PassengerTab.TOPUP -> TopupScreen(state, actions)
                             PassengerTab.ACCOUNT -> AccountScreen(state, actions)
                         }
