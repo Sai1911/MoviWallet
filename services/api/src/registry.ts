@@ -104,7 +104,7 @@ export const PASSENGERS:{email:string,name:string,dni:string,balance:number,appr
 export async function seedPassengers(db:Pool,hash:(p:string)=>Promise<string>){
  for(const p of PASSENGERS){
   const id=randomUUID();
-  const created=await db.query("INSERT INTO users(id,email,name,document,password_hash,role,verified) VALUES($1,$2,$3,$4,$5,'USER',true) ON CONFLICT(email) DO NOTHING",[id,p.email,p.name,p.dni,await hash(DEMO.passengerPassword)]);
+  const created=await db.query("INSERT INTO users(id,email,name,document,password_hash,role,verified) VALUES($1,$2,$3,$4,$5,'USER',true) ON CONFLICT(email) DO NOTHING",[id,p.email,p.name,p.dni,await hash(process.env.DEMO_PASSENGER_PASSWORD||DEMO.passengerPassword)]);
   if(!created.rowCount)continue;
   await db.query('INSERT INTO wallets(user_id,balance) VALUES($1,$2)',[id,p.balance]);
   if(p.balance>0)await db.query("INSERT INTO entries(id,user_id,type,amount,balance_after,profile) VALUES($1,$2,'TOPUP',$3,$3,'NORMAL')",[randomUUID(),id,p.balance]);
