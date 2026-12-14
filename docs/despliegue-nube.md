@@ -21,6 +21,7 @@ Usa el *Session pooler* y no la conexión directa, porque Render no se conecta p
 3. Te pedirá dos valores:
    - **DATABASE_URL:** la cadena de Supabase del paso anterior.
    - **ADMIN_PASSWORD:** la contraseña del administrador en la nube. Usa una nueva y larga, no la de la demo local.
+   - **DEMO_PASSENGER_PASSWORD:** la contraseña de las cuentas de presentación (rosa@, luis@, ana@…). Así no sirven las del repositorio público.
 4. Toca **Apply**. La primera compilación tarda unos minutos.
 5. Al terminar tendrás una dirección como `https://moviwallet-xxxx.onrender.com`:
    - **Panel:** abre esa dirección e ingresa con `admin@moviwallet.test` y tu ADMIN_PASSWORD.
@@ -40,5 +41,5 @@ El APK queda en `apps/passenger/app/build/outputs/apk/debug/app-debug.apk`. La d
 ## Ten en cuenta
 
 - **Arranque en frío:** en el plan gratuito, Render apaga el servidor tras 15 minutos sin uso y tarda cerca de un minuto en despertar. Mientras tanto, la app muestra "Sin conexión" y deja pagar con el saldo guardado. Luego se pone al día sola.
-- **Cuentas de pasajeros de presentación:** `rosa@`, `luis@` y las demás se crean con las contraseñas que figuran en este repositorio público, así que cualquiera podría entrar con ellas. El dinero es ficticio. Para no crearlas, cambia `DEMO_ACCOUNTS` a `false` en Render (Environment).
+- **Cuentas de pasajeros de presentación:** `rosa@`, `luis@` y las demás se crean con la contraseña de `DEMO_PASSENGER_PASSWORD`. Para no crearlas, cambia `DEMO_ACCOUNTS` a `false` en Render (Environment).
 - **Correos:** sin `SMTP_URL`, los códigos por correo no salen del servidor. Para enviarlos de verdad, agrega `SMTP_URL` y `MAIL_FROM` en Render.

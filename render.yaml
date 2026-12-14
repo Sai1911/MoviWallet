@@ -30,6 +30,8 @@ services:
         generateValue: true
       - key: DEMO_ACCOUNTS       # Pasajeros de presentación (rosa@, luis@...). Pon false para no crearlos.
         value: "true"
+      - key: DEMO_PASSENGER_PASSWORD   # Contraseña de los pasajeros de presentación en la nube (no la del repositorio)
+        sync: false
       - key: ADMIN_STATIC_DIR
         value: apps/admin/out
       - key: TRUST_PROXY
