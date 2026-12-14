@@ -17,9 +17,11 @@ ALTER TABLE wallets ADD COLUMN IF NOT EXISTS debt_since timestamptz;
 ALTER TABLE wallets ADD COLUMN IF NOT EXISTS advance_blocked boolean NOT NULL DEFAULT false;
 ALTER TABLE entries ADD COLUMN IF NOT EXISTS advance integer NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS cards(user_id uuid PRIMARY KEY REFERENCES users(id),token text NOT NULL,brand text NOT NULL,last4 text NOT NULL,exp text NOT NULL,outcome text NOT NULL CHECK(outcome IN ('APPROVE','DECLINE')),created_at timestamptz NOT NULL DEFAULT now());
+-- La versión 2 no admite REPAY. Se quita siempre: versiones anteriores de schema.sql la volvían
+-- a crear en cada arranque y las recargas con deuda fallaban con «Error interno».
+ALTER TABLE entries DROP CONSTRAINT IF EXISTS entry_types_v2;
 DO $$ BEGIN
  IF NOT EXISTS(SELECT FROM pg_constraint WHERE conrelid='entries'::regclass AND conname='entry_types_v3') THEN
- ALTER TABLE entries DROP CONSTRAINT IF EXISTS entry_types_v2;
  ALTER TABLE entries ADD CONSTRAINT entry_types_v3 CHECK(type IN ('TOPUP','TRIP','SENT','RECEIVED','REPAY'));
  END IF;
 END $$;
